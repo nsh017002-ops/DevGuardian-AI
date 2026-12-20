@@ -6,29 +6,30 @@ This document describes how the frontend UI, backend APIs, static analyzers, and
 
 ```mermaid
 flowchart TD
-  U[User / Browser] --> F[Frontend: React + Vite + Tailwind]
-  F -->|GET /api/health| B[Backend: Express + TypeScript]
-  F -->|POST /api/analyze| A[Analysis Engine]
+  U["User / Browser"] --> F["Frontend: React + Vite + Tailwind"]
+  F -->|GET /api/health| B["Backend: Express + TypeScript"]
+  F -->|POST /api/analyze| A["Analysis Engine"]
 
-  A --> R1[Bug Detectors (AST traversal)]
-  A --> R2[Security Detectors (AST + static patterns)]
-  R1 --> C[Consolidation]
+  A --> R1["Bug Detectors (AST traversal)"]
+  A --> R2["Security Detectors (AST + static patterns)"]
+  R1 --> C["Consolidation"]
   R2 --> C
-  A --> S[Scoring + quality score (heuristic)]
+  A --> S["Scoring + quality score (heuristic)"]
 
-  F -->|GET /api/ai/status| O[OllamaService (health check)]
-  F -->|POST /api/ai/suggestions| G[AI Suggestion Service]
+  F -->|GET /api/ai/status| O["OllamaService (health check)"]
+  F -->|POST /api/ai/suggestions| G["AI Suggestion Service"]
   G --> A
-  G --> P[Prompt builder (allowed rule IDs + source excerpt)]
-  G --> L[Ollama /api/generate (local loopback)]
-  L --> M[Model JSON output]
-  M --> V[Validation / Grounding (ruleId + optional lineNumber)]
-  V --> E[AI suggestions + limitations]
+  G --> P["Prompt builder (allowed rule IDs + source excerpt)"]
+  G --> L["Ollama /api/generate (local loopback)"]
+  L --> M["Model JSON output"]
+  M --> V["Validation / Grounding (ruleId + optional lineNumber)"]
+  V --> E["AI suggestions + limitations"]
 
-  F --> X1[Report Preview]
-  X1 --> X2[Export JSON]
-  X1 --> X3[Export PDF]
+  F --> X1["Report Preview"]
+  X1 --> X2["Export JSON"]
+  X1 --> X3["Export PDF"]
 ```
+
 
 ## Components
 

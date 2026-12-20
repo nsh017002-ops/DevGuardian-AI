@@ -1,5 +1,12 @@
 # DevGuardian-AI
 
+## Project highlights
+
+- **Static bug & defensive security detection** (AST-only; no code execution)
+- **Local AI recommendations** via Ollama (loopback-restricted)
+- **Grounded/advisory labeling + conservative validation**
+- **PDF + JSON report export**
+
 **DevGuardian-AI** helps you review JavaScript/TypeScript code safely by combining:
 
 - **static bug + defensive security detection** (AST-only; no code execution)
@@ -7,6 +14,30 @@
 - professional **PDF/JSON report export**
 
 > ⚠️ Not a guaranteed security product. Static detection and AI suggestions are best-effort heuristics and must be reviewed by a human.
+
+## Table of contents
+
+- [Problem statement](#problem-statement)
+- [Proposed solution](#proposed-solution)
+- [Key features](#key-features)
+- [Supported languages](#supported-languages)
+- [Technology stack](#technology-stack)
+- [System architecture](#system-architecture)
+- [Complete project folder structure](#complete-project-folder-structure)
+- [Installation prerequisites (Windows)](#installation-prerequisites-windows)
+- [Windows installation & startup (step-by-step)](#windows-installation--startup-step-by-step)
+- [Ollama setup & model configuration](#ollama-setup--model-configuration)
+- [API endpoint documentation](#api-endpoint-documentation)
+- [Static bug & security detection capabilities](#static-bug--security-detection-capabilities)
+- [Code quality and safety scoring methodology](#code-quality-and-safety-scoring-methodology)
+- [AI recommendation workflow and validation limitations](#ai-recommendation-workflow-and-validation-limitations)
+- [PDF and JSON report export features](#pdf-and-json-report-export-features)
+- [Testing instructions & latest recorded results](#testing-instructions--latest-recorded-results)
+- [Performance optimization details](#performance-optimization-details)
+- [Privacy and security design](#privacy-and-security-design)
+- [Known limitations](#known-limitations)
+- [Future scope](#future-scope)
+- [Hackathon demonstration workflow](#hackathon-demonstration-workflow)
 
 ## Problem statement
 
@@ -63,35 +94,34 @@ DevGuardian-AI provides an interactive dashboard that:
 
 ```mermaid
 flowchart TD
-  U[User / Browser] --> F[Frontend: React + Vite + Tailwind]
-  F -->|GET /api/health| B[Backend: Express]
-  F -->|POST /api/analyze| E[Analysis engine]
+  U["User / Browser"] --> F["Frontend: React + Vite + Tailwind"]
+  F -->|GET /api/health| B["Backend: Express"]
+  F -->|POST /api/analyze| E["Analysis engine"]
 
-  E --> D1[Bug detectors (AST)]
-  E --> D2[Security detectors (AST + static patterns)]
-  D1 --> C[Consolidation]
+  E --> D1["Bug detectors (AST)"]
+  E --> D2["Security detectors (AST + static patterns)"]
+  D1 --> C["Consolidation"]
   D2 --> C
-  E --> Q[Quality scoring (heuristic)]
+  E --> Q["Quality scoring (heuristic)"]
 
-  F -->|GET /api/ai/status| O[OllamaService (health check)]
-  F -->|POST /api/ai/suggestions| G[AISuggestionService]
+  F -->|GET /api/ai/status| O["OllamaService (health check)"]
+  F -->|POST /api/ai/suggestions| G["AISuggestionService"]
   G --> E
-  G --> P[Prompt builder + credential redaction]
-  G --> L[Ollama /api/generate (local)]
-  L --> M[Model JSON]
-  M --> V[JSON parse + schema validation + grounding checks]
+  G --> P["Prompt builder + credential redaction"]
+  G --> L["Ollama /api/generate (local)"]
+  L --> M["Model JSON"]
+  M --> V["JSON parse + schema validation + grounding checks"]
 
-  F --> R[Report preview]
-  R --> J[Export JSON]
-  R --> P2[Export PDF]
+  F --> R["Report preview"]
+  R --> J["Export JSON"]
+  R --> P2["Export PDF"]
 ```
 
 ## Complete project folder structure
 
 ```text
 .
-├─ .agents/
-├─ .tirion/
+
 ├─ backend/
 │  ├─ src/
 │  │  ├─ app.ts
@@ -132,7 +162,7 @@ flowchart TD
 ## Installation prerequisites (Windows)
 
 - **Windows**
-- **Node.js 18+**
+- **Node.js 20.19+** (Vite 8 requirement)
 - Optional: **Ollama** installed and running locally
 
 ## Windows installation & startup (step-by-step)
@@ -158,6 +188,17 @@ npm run dev
 ```
 
 Frontend default: **http://localhost:5173**
+
+#### PowerShell troubleshooting (npm.cmd)
+
+If PowerShell says it can’t find `npm` / `npm.cmd`:
+
+- Confirm Node.js is installed (it ships with npm): `node --version`
+- In a new terminal, run:
+  - `where.exe npm`
+  - `where.exe npm.cmd`
+- If nothing is found, ensure the Node installation directory (commonly `C:\Program Files\nodejs\`) is on PATH.
+- Restart the terminal after changing PATH and retry `npm install`.
 
 ### 3) Verify
 
@@ -185,6 +226,12 @@ Key variables:
 - `OLLAMA_REQUEST_TIMEOUT_MS` (default: `180000`)
 - `OLLAMA_DEFAULT_NUM_PREDICT` (default: `768`)
 - `OLLAMA_TEMPERATURE` (default: `0.2`)
+
+AI suggestion throughput and output caps:
+
+- `AI_SUGGESTIONS_MAX_CONCURRENCY` (default: `2`)
+- `AI_SUGGESTIONS_MAX_SOURCE_CHARS` (default: `12000`)
+- `AI_SUGGESTIONS_MAX_OUTPUT_CHARS` (default: `40000`)
 
 ### 2) Ollama connectivity check
 
