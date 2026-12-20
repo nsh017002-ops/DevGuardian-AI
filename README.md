@@ -1,0 +1,421 @@
+# DevGuardian-AI
+
+**DevGuardian-AI** helps you review JavaScript/TypeScript code safely by combining:
+
+- **static bug + defensive security detection** (AST-only; no code execution)
+- **local AI suggestions** (optional, via Ollama on your machine)
+- professional **PDF/JSON report export**
+
+> ⚠️ Not a guaranteed security product. Static detection and AI suggestions are best-effort heuristics and must be reviewed by a human.
+
+## Problem statement
+
+Teams need fast feedback on potential bugs and security issues during development, but full runtime scanning is often expensive or unsafe (requires executing code). Traditional linters alone may miss deeper reasoning cues, while cloud AI tools can raise privacy concerns.
+
+## Proposed solution
+
+DevGuardian-AI provides an interactive dashboard that:
+
+1. Runs **in-memory static analysis** using the TypeScript compiler API.
+2. Applies a curated set of **bug and defensive security detectors** (no execution).
+3. Optionally requests **local AI recommendations** from an Ollama model.
+4. Returns advisory suggestions with conservative **grounding/validation**.
+5. Exports a structured **report snapshot** to PDF and JSON.
+
+## Key features
+
+- **Static analysis (JavaScript + TypeScript)**
+- **13 static detection rules** (8 bug + 5 security rules)
+- **Heuristic code quality & safety scoring** with documented limitations
+- **Local AI suggestions** (Ollama loopback-only) + JSON schema validation
+- **Rule/line grounding validation** so the UI distinguishes validated vs unverified recommendations
+- **PDF + JSON report export** (sanitized for credential-like literals)
+- **Premium dark cybersecurity theme** + responsive dashboard UI
+
+## Supported languages
+
+- `typescript`
+- `javascript`
+
+## Technology stack
+
+### Frontend
+
+- React + TypeScript
+- Vite (build tool)
+- Tailwind CSS
+- Charts: `recharts`
+- PDF export: `jspdf`
+
+### Backend
+
+- Node.js
+- Express
+- TypeScript
+- Static analysis: TypeScript compiler API + AST traversal
+
+### Local AI integration
+
+- Ollama (`/api/tags` and `/api/generate`)
+- **Loopback-only** requests (local machine)
+
+## System architecture
+
+```mermaid
+flowchart TD
+  U[User / Browser] --> F[Frontend: React + Vite + Tailwind]
+  F -->|GET /api/health| B[Backend: Express]
+  F -->|POST /api/analyze| E[Analysis engine]
+
+  E --> D1[Bug detectors (AST)]
+  E --> D2[Security detectors (AST + static patterns)]
+  D1 --> C[Consolidation]
+  D2 --> C
+  E --> Q[Quality scoring (heuristic)]
+
+  F -->|GET /api/ai/status| O[OllamaService (health check)]
+  F -->|POST /api/ai/suggestions| G[AISuggestionService]
+  G --> E
+  G --> P[Prompt builder + credential redaction]
+  G --> L[Ollama /api/generate (local)]
+  L --> M[Model JSON]
+  M --> V[JSON parse + schema validation + grounding checks]
+
+  F --> R[Report preview]
+  R --> J[Export JSON]
+  R --> P2[Export PDF]
+```
+
+## Complete project folder structure
+
+```text
+.
+├─ .agents/
+├─ .tirion/
+├─ backend/
+│  ├─ src/
+│  │  ├─ app.ts
+│  │  ├─ server.ts
+│  │  ├─ routes/
+│  │  │  ├─ healthRoutes.ts
+│  │  │  ├─ analyzeRoutes.ts
+│  │  │  └─ aiRoutes.ts
+│  │  ├─ analyzers/
+│  │  │  ├─ analyzeEngine.ts
+│  │  │  └─ detectors/
+│  │  ├─ ai/
+│  │  │  ├─ aiSuggestionService.ts
+│  │  │  └─ aiSuggestionsSchema.ts
+│  │  └─ ollama/
+│  │     └─ ollamaService.ts
+│  ├─ package.json
+│  └─ tsconfig.json
+├─ frontend/
+│  ├─ src/
+│  │  ├─ dashboard/
+│  │  │  ├─ panels/
+│  │  │  ├─ components/
+│  │  │  │  └─ ReportPreview.tsx
+│  │  │  ├─ reportPdfExporter.ts
+│  │  │  └─ reportModel.ts
+│  │  ├─ components/
+│  │  └─ services/
+│  ├─ package.json
+│  └─ tsconfig.json
+├─ docs/
+│  ├─ ARCHITECTURE.md
+│  └─ DEMO_GUIDE.md
+├─ .env.example
+└─ README.md
+```
+
+## Installation prerequisites (Windows)
+
+- **Windows**
+- **Node.js 18+**
+- Optional: **Ollama** installed and running locally
+
+## Windows installation & startup (step-by-step)
+
+> Tip: Use two terminals—one for backend and one for frontend.
+
+### 1) Backend
+
+```powershell
+cd backend
+npm install
+npm run dev
+```
+
+Backend default: **http://localhost:5000**
+
+### 2) Frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Frontend default: **http://localhost:5173**
+
+### 3) Verify
+
+- Open **http://localhost:5173**
+- The homepage queries **GET `/api/health`** to show backend connectivity.
+
+## Ollama setup & model configuration
+
+DevGuardian-AI’s AI integration is local-only (loopback requests).
+
+### 1) Configure environment variables
+
+Copy the safe example:
+
+```powershell
+copy .env.example .env
+```
+
+Then update values only if needed.
+
+Key variables:
+
+- `OLLAMA_BASE_URL` (default: `http://127.0.0.1:11434`)
+- `OLLAMA_MODEL` (default: `qwen2.5-coder:1.5b`)
+- `OLLAMA_REQUEST_TIMEOUT_MS` (default: `180000`)
+- `OLLAMA_DEFAULT_NUM_PREDICT` (default: `768`)
+- `OLLAMA_TEMPERATURE` (default: `0.2`)
+
+### 2) Ollama connectivity check
+
+- `GET /api/ai/status` reports:
+  - whether Ollama is reachable
+  - whether the configured model is available
+
+If Ollama is unavailable, the static analysis remains fully functional.
+
+## API endpoint documentation
+
+### GET `/api/health`
+
+- Returns: `{ status: 'ok' }`
+
+### POST `/api/analyze`
+
+Request body:
+
+```json
+{
+  "sourceCode": "...",
+  "filename": "example.ts",
+  "language": "typescript" 
+}
+```
+
+Response:
+
+- If syntax errors: HTTP **422** with `{ syntaxErrors: [...] }` (1-based line/column)
+- Otherwise: HTTP **200** with:
+  - `metrics`
+  - `quality`
+  - `ruleFindings`
+
+Supported languages: `typescript`, `javascript`
+
+### GET `/api/ai/status`
+
+Checks local Ollama availability and configured model presence.
+
+### POST `/api/ai/suggestions`
+
+Restricted to local loopback requests only.
+
+Request body:
+
+```json
+{
+  "sourceCode": "...",
+  "filename": "example.ts",
+  "language": "typescript"
+}
+```
+
+Returns:
+
+- `metrics`, `quality`, `ruleFindings` (same as `/api/analyze`)
+- `ai`: AI suggestions snapshot with:
+  - `summary`
+  - `suggestions`
+  - `limitations`
+
+Common error behavior (backend):
+
+- **422**: invalid input syntax (`syntaxErrors`)
+- **502**: Ollama output truncated or not valid JSON/schema
+- **503**: Ollama unavailable or configured model missing
+
+## Static bug & security detection capabilities
+
+DevGuardian-AI uses AST-based detectors and static pattern heuristics.
+
+### Bug detection rules (8)
+
+- `BUG-UNREACHABLE-CODE`
+- `BUG-EMPTY-CATCH`
+- `BUG-DUPLICATE-SWITCH-CASE`
+- `BUG-SUSPICIOUS-ASSIGNMENT-IN-CONDITION`
+- `BUG-SWITCH-FALLTHROUGH`
+- `BUG-SUSPICIOUS-EQUALITY-COMPARISON`
+- `BUG-DUPLICATE-DECLARATION`
+- `BUG-UNUSED-VARIABLE`
+
+### Defensive security rules (5)
+
+- `SEC-HARDCODED-CREDENTIALS`
+- `SEC-UNSAFE-DYNAMIC-CODE`
+- `SEC-INSECURE-CRYPTO-ALGORITHM`
+- `SEC-UNSAFE-HTML-INSERTION`
+- `SEC-SENSITIVE-INFO-IN-LOGS`
+
+## Code quality and safety scoring methodology
+
+DevGuardian-AI computes a **heuristic quality score (0..100)**.
+
+### Quality components
+
+- **Readability**: comment ratio, function length penalties
+- **Maintainability**: cyclomatic complexity and nesting depth
+- **Complexity**: cyclomatic complexity penalty
+- **Safety**: derived from consolidated *security-category* findings
+
+### Safety scoring
+
+- Baseline safety score starts at **95**.
+- Deductions per security finding severity:
+  - `high`: -20 each
+  - `medium`: -10 each
+  - `low`: -5 each
+
+### Scoring limitations (important)
+
+- Metrics are heuristic approximations based on static AST traversal.
+- Complexity/nesting/comment counts may differ from compiler or lint tool implementations.
+- Safety is **not** a full security scanner and is **not** a guarantee.
+
+## AI recommendation workflow and validation limitations
+
+When AI suggestions are enabled:
+
+1. Backend runs static analysis first (same as `/api/analyze`).
+2. Backend builds a prompt containing:
+   - a credential-redacted source excerpt
+   - allowed `relatedRuleId` values (from detected static findings)
+   - consolidated static findings
+3. Backend requests local Ollama generation (loopback-only) and asks for **valid JSON**.
+4. Backend parses and strictly validates the JSON response against the expected schema.
+5. Backend performs grounding checks:
+   - `relatedRuleId` is only kept if it matches known static `ruleId` values.
+   - `lineNumber` is only kept if it is valid (within the 1-based line range).
+   - When both `relatedRuleId` + `lineNumber` match a static finding, the backend validates that the recommendation is consistent with that finding.
+   - For partially grounded suggestions, the UI distinguishes rule association vs validated line references.
+
+### Known validation limitations
+
+- Recommendation consistency uses heuristic text checks and may still produce false positives/negatives.
+- Best-effort credential redaction is not guaranteed to catch all sensitive strings.
+- AI output accuracy is not guaranteed.
+- Recommendations are **advisory**: the UI and exports avoid claiming the source was actually modified, and clearly distinguish validated references (when present) vs unverified AI recommendations.
+
+## PDF and JSON report export features
+
+AI and analysis results are exportable from the report preview modal.
+
+### JSON export
+
+- Downloads a structured JSON snapshot containing:
+  - static findings
+  - quality components/metrics
+  - heuristic limitations
+  - AI summary, suggestions, and AI limitations (when available)
+
+### PDF export
+
+- Uses `jspdf` to generate a paginated PDF.
+- Includes:
+  - static findings
+  - quality score and components
+  - AI summary and advisory language
+  - sanitized credential-like literals (best-effort)
+
+## Testing instructions & latest recorded results
+
+### Backend regression tests
+
+Run:
+
+```powershell
+cd backend
+npm test
+```
+
+Latest recorded results (from your verification):
+
+- ✅ **73 backend tests passed**
+
+### Frontend build verification
+
+- ✅ **Frontend production build successful**
+- ✅ **Main JavaScript bundle approximately 211 kB**
+
+### Other verified results
+
+- ✅ JavaScript and TypeScript static analysis
+- ✅ 13 static detection rules
+- ✅ Local Ollama integration using `qwen2.5-coder:1.5b`
+- ✅ PDF and JSON export successfully tested
+- ✅ Desktop and mobile navigation tested
+
+> These results are the most recent *recorded* verification values; they are not derived automatically during this documentation update.
+
+## Performance optimization details
+
+- Backend:
+  - in-memory TypeScript parsing with `noLib` and `noResolve`
+  - source payload limit (~1MB) and maximum source character caps
+- Frontend:
+  - lazy loading for heavy report preview code
+  - dynamic import of charts (when needed)
+  - dynamic import of PDF generator (`jspdf`) only when exporting
+
+## Privacy and security design
+
+- **No code execution**: all detection is static parsing/heuristics.
+- **Local AI only**: AI endpoints restrict requests to loopback.
+- **Prompt redaction**: credential/token-like literals are redacted before sending excerpts to the AI.
+- **Export sanitization**: PDF and JSON exports redact credential-like literals best-effort.
+
+> ⚠️ This is not production-grade security. Credential redaction is best-effort and AI accuracy is not guaranteed.
+
+## Known limitations
+
+- Static analysis is heuristic; it can miss patterns that require runtime context.
+- Unused-variable and control-flow detections are best-effort and may be incorrect for complex code.
+- AI suggestions are advisory and validated only through conservative grounding checks.
+- Bundle size: main JS bundle is approximately **211 kB** (recorded); further optimization may be needed for slower devices.
+
+## Future scope
+
+- Expand the rule set and improve detector precision.
+- Improve AI grounding via richer evidence extraction.
+- Improve credential redaction (more patterns, better tokenization).
+- Add stronger UI workflows (guided review, diff previews, and user feedback loops).
+
+## Hackathon demonstration workflow
+
+1. Start backend + frontend.
+2. Paste a small code sample with a known security/bad pattern.
+3. Run **Analyze Code** and point out key findings.
+4. If Ollama is available, generate **AI suggestions** and show how the UI distinguishes validated references vs unverified advice.
+5. Open **View Full Report** and export **PDF** and **JSON**.
+
+For a ready-made 3–5 minute script, see `docs/DEMO_GUIDE.md`.

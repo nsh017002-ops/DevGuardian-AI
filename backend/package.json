@@ -1,0 +1,21 @@
+{
+  "name": "devguardian-ai-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "npm run build && node --test dist/analyzers/analyzeEngine.test.js dist/ai/aiSuggestionService.test.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "typescript": "^5.6.3"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.14.9",
+    "tsx": "^4.16.2"
+  }
+}
