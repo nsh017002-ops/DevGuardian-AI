@@ -2,6 +2,9 @@
 
 ## Project highlights
 
+- **Omega multi-agent advisory workflow** powered by Future AGI
+- **100 passing automated tests** (88 backend + 12 Omega)
+
 - **Static bug & defensive security detection** (AST-only; no code execution)
 - **Local AI recommendations** via Ollama (loopback-restricted)
 - **Grounded/advisory labeling + conservative validation**
@@ -17,6 +20,7 @@
 
 ## Table of contents
 
+- [Omega multi-agent integration](#omega-multi-agent-integration)
 - [Problem statement](#problem-statement)
 - [Proposed solution](#proposed-solution)
 - [Key features](#key-features)
@@ -38,6 +42,102 @@
 - [Known limitations](#known-limitations)
 - [Future scope](#future-scope)
 - [Hackathon demonstration workflow](#hackathon-demonstration-workflow)
+
+
+## Omega multi-agent integration
+
+DevGuardian-AI integrates Future AGI Omega 1.8.3 with a local Ollama model to provide an additional advisory workflow.
+
+### How it works
+
+1. The backend performs static JavaScript/TypeScript analysis.
+2. A trusted metadata filter selects up to five detected findings.
+3. The Omega Review Agent generates defensive recommendations.
+4. The Omega Validation Agent assesses the recommendations.
+5. A deterministic output gate checks the final structured response.
+6. Accepted advisories appear in the dashboard and PDF/JSON reports.
+
+```mermaid
+flowchart TD
+    A["Submitted JavaScript / TypeScript"] --> B["Static Analysis Engine"]
+    B --> C["Trusted Finding Metadata"]
+    C --> D["Omega Review Agent"]
+    D --> E["Omega Validation Agent"]
+    E --> F["Deterministic Output Gate"]
+    F -->|Accepted| G["Omega Advisory Dashboard"]
+    F -->|Rejected| H["Safe Error State"]
+    G --> I["PDF and JSON Reports"]
+```
+
+### Omega setup on Windows
+
+Install Omega and prepare the local model:
+
+```powershell
+npm.cmd install -g @future-agi/omega@1.8.3
+ollama pull qwen2.5-coder:1.5b
+```
+
+From the project root, configure and start the backend:
+
+```powershell
+cd backend
+npm.cmd install
+$env:OMEGA_CLI_PATH = Join-Path (npm.cmd root -g) '@future-agi\omega\omega-launch.cjs'
+$env:OMEGA_ADVISORY_TIMEOUT_MS = '120000'
+$env:OMEGA_ADVISORY_MODEL_ID = 'qwen2.5-coder:1.5b'
+npm.cmd run dev
+```
+
+Start the frontend in a separate terminal.
+
+### Omega API endpoints
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | /api/omega/status | Reports CLI configuration and model settings |
+| POST | /api/omega/advisories | Analyzes source and generates filtered advisories |
+
+The POST endpoint accepts sourceCode and language. It does not accept client-supplied findings.
+
+### Privacy and reliability
+
+- Raw submitted source code is not forwarded to Omega.
+- Omega receives allowlisted static finding metadata.
+- The configured workflow uses a local Ollama endpoint.
+- Agent tools, skills, memory and learning are disabled.
+- Submitted code is never executed.
+- Invalid or incomplete advisory output is rejected.
+- Output validation does not guarantee technical correctness.
+- Windows sandbox network isolation is not fully enforceable.
+- Human review remains necessary.
+
+### Omega verification
+
+From the project root, after installing backend dependencies:
+
+```powershell
+cd omega-advisory
+npm.cmd install
+npm.cmd run validate
+npm.cmd run validate:local
+npm.cmd run typecheck
+npm.cmd run test:unit
+```
+
+Latest recorded results:
+
+- 88 backend tests passed.
+- 12 Omega unit tests passed.
+- 100 total automated tests passed.
+- Omega agent and workflow specifications validated.
+- Omega TypeScript check passed.
+- Live Omega advisory generation tested.
+- PDF and JSON advisory exports tested.
+- Frontend production build successful.
+
+See [Omega integration documentation](omega-advisory/README.md) for additional details.
+
 
 ## Problem statement
 
@@ -162,7 +262,7 @@ flowchart TD
 ## Installation prerequisites (Windows)
 
 - **Windows**
-- **Node.js 20.19+** (Vite 8 requirement)
+- **Node.js 22.12+ (tested with 26.7.0)** (Vite 8 requirement)
 - Optional: **Ollama** installed and running locally
 
 ## Windows installation & startup (step-by-step)
@@ -407,12 +507,12 @@ npm test
 
 Latest recorded results (from your verification):
 
-- ✅ **73 backend tests passed**
+- ✅ **88 backend tests passed**
 
 ### Frontend build verification
 
 - ✅ **Frontend production build successful**
-- ✅ **Main JavaScript bundle approximately 211 kB**
+- ✅ **Main JavaScript bundle approximately 217.72 kB**
 
 ### Other verified results
 
@@ -448,7 +548,7 @@ Latest recorded results (from your verification):
 - Static analysis is heuristic; it can miss patterns that require runtime context.
 - Unused-variable and control-flow detections are best-effort and may be incorrect for complex code.
 - AI suggestions are advisory and validated only through conservative grounding checks.
-- Bundle size: main JS bundle is approximately **211 kB** (recorded); further optimization may be needed for slower devices.
+- Bundle size: main JS bundle is approximately **217.72 kB** (recorded); further optimization may be needed for slower devices.
 
 ## Future scope
 

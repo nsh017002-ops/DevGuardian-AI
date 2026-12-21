@@ -1,0 +1,9 @@
+{
+  "protocol": "omega-project-capabilities/v0",
+  "metadata": {
+    "source": "phase-8c",
+    "note": "Read-only DevGuardian advisory workflow: advisory agents declare no executable tools and no repo-inspection/testing skills."
+  },
+  "tools": [],
+  "skills": []
+}

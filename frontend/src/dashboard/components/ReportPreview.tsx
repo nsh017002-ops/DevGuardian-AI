@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+﻿import { useEffect, useRef, useState } from 'react';
 
 import type { ReportSnapshot, SeverityDistribution } from '../reportModel';
 import type { RuleFinding } from '../../services/api';
@@ -207,6 +208,24 @@ export function ReportPreview({
       };
     }
 
+    if (report.omega) {
+      exportObj.omega = {
+        totalFindings: report.omega.totalFindings,
+        reviewedFindings: report.omega.reviewedFindings,
+        truncated: report.omega.truncated,
+        limitations: report.omega.limitations.map(sanitizeForExport),
+        advisories: report.omega.advisories.map((item) => ({
+          findingId: sanitizeForExport(item.findingId),
+          title: sanitizeForExport(item.title),
+          explanation: sanitizeForExport(item.explanation),
+          severity: item.severity,
+          recommendation: sanitizeForExport(item.recommendation),
+          validationStatus: item.validationStatus,
+          limitations: sanitizeForExport(item.limitations)
+        }))
+      };
+    }
+
     return exportObj;
   };
 
@@ -248,14 +267,14 @@ export function ReportPreview({
     }
   };
 
-  return (
+  return createPortal(
     <div className="dg-print-backdrop fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-black/60 p-3 sm:p-6">
       <div className="w-full max-w-5xl">
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Full report preview"
-          className="dg-report-print flex max-h-[calc(100vh-2rem)] w-full flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          className="dg-report-print flex max-h-[calc(100dvh-3rem)] w-full flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl"
         >
           <div className="flex flex-col gap-3 border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur">
             <div className="flex items-start justify-between gap-3">
@@ -305,7 +324,7 @@ export function ReportPreview({
             ) : null}
           </div>
 
-          <div className="flex-1 space-y-6 overflow-y-auto p-5 sm:p-8">
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5 sm:p-8">
             <section>
               <div className="text-sm font-semibold text-slate-900">File</div>
               <div className="mt-1 text-sm text-slate-800">
@@ -502,6 +521,87 @@ export function ReportPreview({
               </section>
             ) : null}
 
+            {report.omega && (
+              <section>
+                <div className="text-sm font-semibold text-slate-900">
+                  Omega Multi-Agent Advisory
+                </div>
+
+                <div className="mt-3 rounded-2xl border border-cyan-200 bg-cyan-50 p-4">
+                  <div className="text-sm font-semibold text-cyan-900">
+                    Output validation passed
+                  </div>
+                  <div className="mt-1 text-xs text-slate-700">
+                    Reviewed {report.omega.reviewedFindings} of {report.omega.totalFindings} static findings.
+                  </div>
+                  {report.omega.truncated && (
+                    <div className="mt-2 text-xs text-amber-800">
+                      Review limited to a subset of findings.
+                    </div>
+                  )}
+                </div>
+
+                {report.omega.advisories.length === 0 && (
+                  <div className="mt-3 text-sm text-slate-700">
+                    No supported static findings to review.
+                  </div>
+                )}
+
+                <div className="mt-4 space-y-3">
+                  {report.omega.advisories.map((item) => (
+                    <div
+                      key={item.findingId}
+                      className="dg-finding-card rounded-2xl border border-slate-200 bg-white p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-sm font-semibold text-slate-900">
+                          {item.title}
+                        </div>
+                        <SeverityBadge severity={item.severity} />
+                      </div>
+
+                      <div className="mt-2 text-xs text-slate-600">
+                        Finding ID: {item.findingId}
+                      </div>
+
+                      <div className="mt-3 text-[13px] text-slate-800">
+                        <div className="font-semibold">Explanation</div>
+                        <div className="mt-1 whitespace-pre-wrap break-words">
+                          {item.explanation}
+                        </div>
+                      </div>
+
+                      <div className="mt-3 text-[13px] text-slate-800">
+                        <div className="font-semibold">Recommendation</div>
+                        <div className="mt-1 whitespace-pre-wrap break-words">
+                          {item.recommendation}
+                        </div>
+                      </div>
+
+                      <div className="mt-3 text-xs text-slate-600">
+                        Agent assessment: {item.validationStatus}
+                      </div>
+
+                      <div className="mt-2 text-xs text-slate-600">
+                        {item.limitations}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                  <div className="text-sm font-semibold text-amber-900">
+                    Omega limitations
+                  </div>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-700">
+                    {report.omega.limitations.map((item, index) => (
+                      <li key={index}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            )}
+
             <section>
               <div className="text-sm font-semibold text-slate-900">Analysis limitations & privacy notice</div>
               <div className="mt-2 text-xs text-slate-600">Static analysis is best-effort and does not guarantee security.</div>
@@ -525,6 +625,7 @@ export function ReportPreview({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

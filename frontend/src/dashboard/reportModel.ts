@@ -1,3 +1,4 @@
+﻿import type { OmegaAdvisory } from '../services/omegaApi';
 import type {
   AnalysisMetrics,
   AiSuggestion,
@@ -29,6 +30,14 @@ export type AiReportSnapshot = {
 
 // A typed, reusable snapshot of a single analysis run.
 // This is designed to be exported later (JSON/PDF) without including raw source code.
+export type OmegaReportSnapshot = {
+  advisories: OmegaAdvisory[];
+  totalFindings: number;
+  reviewedFindings: number;
+  truncated: boolean;
+  limitations: string[];
+};
+
 export type ReportSnapshot = {
   // Unique report ID
   id: string;
@@ -54,6 +63,8 @@ export type ReportSnapshot = {
 
   // Optional AI suggestions (must be associated with the specific analysis run)
   ai?: AiReportSnapshot;
+
+  omega?: OmegaReportSnapshot;
 
   // Human-facing summary used by the dashboard history list
   summary: string;

@@ -1,5 +1,5 @@
 import express from 'express';
-import { healthRouter, analyzeRouter, aiRouter } from './routes';
+import { healthRouter, analyzeRouter, aiRouter, omegaRouter } from './routes';
 
 export function createApp() {
   const app = express();
@@ -11,6 +11,7 @@ export function createApp() {
   app.use('/api', healthRouter);
   app.use('/api', analyzeRouter);
   app.use('/api', aiRouter);
+  app.use('/api', omegaRouter);
 
   // Basic liveness response (useful during early setup)
   app.get('/', (_req, res) => {

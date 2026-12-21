@@ -67,3 +67,53 @@ flowchart TD
   - Lazy loading for heavy preview code.
   - Dynamic imports for charts and PDF generation.
 
+
+
+## Omega multi-agent architecture
+
+```mermaid
+flowchart TD
+    UI["React Dashboard"] --> API["Omega Advisory API"]
+    API --> AST["Static Analysis Engine"]
+    AST --> FILTER["Trusted Metadata Filter"]
+    FILTER --> CLI["Omega CLI"]
+    CLI --> REVIEW["Review Agent"]
+    REVIEW --> VALIDATE["Validation Agent"]
+    VALIDATE --> GATE["Deterministic Output Gate"]
+    GATE --> UI
+    UI --> REPORT["PDF and JSON Report Snapshot"]
+    REVIEW -.-> MODEL["Local Ollama Model"]
+    VALIDATE -.-> MODEL
+```
+
+### Implementation components
+
+- backend/src/routes/omegaRoutes.ts
+- backend/src/omega/omegaCliService.ts
+- backend/src/omega/trustedFindings.ts
+- backend/src/omegaAdvisoryShared/
+- omega-advisory/omega.workflow.local.json
+- frontend/src/services/omegaApi.ts
+- frontend/src/dashboard/panels/OmegaAdvisoryPanel.tsx
+
+### Execution boundaries
+
+The backend derives trusted findings through static analysis and forwards only allowlisted metadata to Omega. Raw source is not forwarded to the Omega workflow.
+
+The workflow uses two agents with disabled tools, skills, memory and learning. The deterministic output gate checks advisory structure, finding identifiers, severity consistency and validation status.
+
+The backend limits the number of reviewed findings, concurrent requests, execution time and output size. Failures are surfaced without inventing successful advisories.
+
+Omega output remains advisory. Structural validation cannot guarantee recommendation accuracy, and Windows sandbox network isolation is not fully enforceable.
+
+### Report integration
+
+Accepted advisories are associated with the corresponding analysis snapshot and included in report previews, PDF exports and JSON exports.
+
+### Verification
+
+- Backend regression tests: 88/88 passed.
+- Omega unit tests: 12/12 passed.
+- Total automated tests: 100/100 passed.
+- Frontend production build and Omega typecheck passed.
+- Live advisory generation and report exports tested.

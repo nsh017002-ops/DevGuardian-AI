@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 
 const navItems = [
   { id: 'overview', label: 'Overview', icon: OverviewIcon },
@@ -8,6 +8,7 @@ const navItems = [
   { id: 'bugs', label: 'Bugs', icon: BugIcon },
   { id: 'charts', label: 'Charts', icon: ChartIcon },
   { id: 'ai', label: 'AI Suggestions', icon: BrainIcon },
+  { id: 'omega', label: 'Omega Advisory', icon: OmegaIcon },
   { id: 'history', label: 'History', icon: ClockIcon },
   { id: 'settings', label: 'Settings', icon: CogIcon },
   { id: 'backend', label: 'Backend Status', icon: PlugIcon }
@@ -135,6 +136,21 @@ function BrainIcon({ active }: { active: boolean }) {
       <path d="M9 10.2c0-1.2 1-2.2 2.2-2.2h1.6C14 8 15 9 15 10.2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       <path d="M9 13c0-1.1 1-2 2.2-2h1.6c1.2 0 2.2.9 2.2 2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity={active ? 1 : 0.9} />
       <path d="M9.6 15.6c.4.8 1.2 1.4 2.2 1.4h.9c1 0 1.8-.6 2.2-1.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function OmegaIcon({ active }: { active: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M3 20h6v-3a8 8 0 1 1 6 0v3h6"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={active ? 1 : 0.9}
+      />
     </svg>
   );
 }

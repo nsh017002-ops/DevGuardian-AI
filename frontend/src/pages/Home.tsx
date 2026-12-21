@@ -1,9 +1,10 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { HealthStatus } from '../components/HealthStatus';
 import { analyzeCode } from '../services/api';
 import type { AnalyzeResponse } from '../services/api';
 import type { AnalysisPhase, HistoryItem } from '../dashboard/types';
 import { AISuggestionsPanel } from '../dashboard/panels/AISuggestionsPanel';
+import { OmegaAdvisoryPanel } from '../dashboard/panels/OmegaAdvisoryPanel';
 import type { AiSuggestionsOutput } from '../services/api';
 import { BackendStatusPanel } from '../dashboard/panels/BackendStatusPanel';
 import { BugDetectionPanel } from '../dashboard/panels/BugDetectionPanel';
@@ -48,15 +49,31 @@ export function Home() {
     }
   }, [defaultFilename, filename]);
 
-  function handleSourceCodeChange(value: string) {
-    setSourceCode(value);
-    if (phase !== 'idle') {
-      setPhase('idle');
-      setPhaseError(null);
-      setAnalysis(null);
-      setCurrentReportId(null);
-    }
+  const analysisRequestRef = useRef(0);
+
+  function invalidateAnalysis() {
+    analysisRequestRef.current += 1;
+    setPhase('idle');
+    setPhaseError(null);
+    setAnalysis(null);
+    setCurrentReportId(null);
   }
+
+  function handleSourceCodeChange(value: string) {
+    invalidateAnalysis();
+    setSourceCode(value);
+  }
+
+  function handleLanguageChange(value: string) {
+    invalidateAnalysis();
+    setSelectedLanguage(value);
+  }
+
+  function handleFilenameChange(value: string) {
+    invalidateAnalysis();
+    setFilename(value);
+  }
+
 
   const chartsSectionRef = useRef<HTMLDivElement | null>(null);
   const [chartsInView, setChartsInView] = useState(false);
@@ -84,6 +101,7 @@ export function Home() {
   }, [chartsInView]);
 
   async function onAnalyzeCode() {
+    const requestId = ++analysisRequestRef.current;
     if (!sourceCode.trim()) {
       setPhase('error');
       setPhaseError('Please add source code (upload a file or paste code) to start analysis.');
@@ -102,6 +120,8 @@ export function Home() {
         filename,
         language: selectedLanguage === 'javascript' ? 'javascript' : 'typescript'
       });
+
+      if (requestId !== analysisRequestRef.current) return;
 
       setAnalysis(res);
 
@@ -169,6 +189,7 @@ export function Home() {
       setHistory((prev) => [newItem, ...prev].slice(0, 10));
       setCurrentReportId(newItem.id);
     } catch (e) {
+      if (requestId !== analysisRequestRef.current) return;
       const msg = e instanceof Error ? e.message : 'Unknown error';
       setPhase('error');
       setPhaseError(msg);
@@ -227,9 +248,9 @@ export function Home() {
           phase={phase}
           phaseError={phaseError}
           selectedLanguage={selectedLanguage}
-          setSelectedLanguage={setSelectedLanguage}
+          setSelectedLanguage={handleLanguageChange}
           filename={filename}
-          setFilename={setFilename}
+          setFilename={handleFilenameChange}
           sourceCode={sourceCode}
           onSourceCodeChange={handleSourceCodeChange}
           canAnalyze={canAnalyze}
@@ -329,7 +350,61 @@ export function Home() {
         />
       </Section>
 
-      {/* 8. Analysis history and reports */}
+      <Section
+  id="omega"
+  title="Omega multi-agent advisory"
+  subtitle="Local AI review of filtered static findings."
+  rightSlot={null}
+>
+  <OmegaAdvisoryPanel
+    sourceCode={sourceCode}
+    language={selectedLanguage === 'javascript' ? 'javascript' : 'typescript'}
+    ready={phase === 'ready' && analysis !== null && analysis.language === selectedLanguage}
+    reportId={currentReportId}
+    onOmegaGenerated={(reportId, response) => {
+      if (response.status !== 'validated') return;
+
+      const redact = (input: string) =>
+        input
+          .replace(/-----BEGIN [\s\S]*?PRIVATE KEY[\s\S]*?-----END [\s\S]*?PRIVATE KEY[\s\S]*?-----/gi, '[REDACTED]')
+          .replace(/((?:password|secret|token|apikey|api[_-]?key|authorization)\s*[:=]\s*)[^\s,;]+/gi, '$1[REDACTED]')
+          .replace(/(['"`])([A-Za-z0-9\-_=]{20,})\1/g, '$1[REDACTED]$1');
+
+      const advisories = (response.advisories ?? []).map((item) => ({
+        findingId: item.findingId,
+        title: redact(item.title),
+        explanation: redact(item.explanation),
+        severity: item.severity,
+        recommendation: redact(item.recommendation),
+        validationStatus: item.validationStatus,
+        limitations: redact(item.limitations)
+      }));
+
+      setHistory((prev) =>
+        prev.map((report) =>
+          report.id === reportId
+            ? {
+                ...report,
+                omega: {
+                  advisories,
+                  totalFindings: response.totalFindings ?? advisories.length,
+                  reviewedFindings: response.reviewedFindings ?? advisories.length,
+                  truncated: response.truncated ?? false,
+                  limitations: [
+                    'AI-generated recommendations require human review.',
+                    'Output validation does not guarantee technical correctness.',
+                    'Omega reviews filtered static findings, not raw source code.'
+                  ]
+                }
+              }
+            : report
+        )
+      );
+    }}
+  />
+</Section>
+
+{/* 8. Analysis history and reports */}
       <Section id="history" title="Analysis history & reports" subtitle="Your real static analysis runs and their report summaries." rightSlot={null}>
         <HistoryPanel phase={phase} history={history} analysis={analysis} />
       </Section>

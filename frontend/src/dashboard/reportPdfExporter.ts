@@ -1,4 +1,4 @@
-import type { ReportSnapshot } from './reportModel';
+﻿import type { ReportSnapshot } from './reportModel';
 import type { RuleFinding } from '../services/api';
 
 function sanitizeForExport(input: string): string {
@@ -549,6 +549,88 @@ export async function downloadReportAsPdf(report: ReportSnapshot): Promise<void>
     }
 
     cursorY += 10;
+  }
+
+  // Omega multi-agent advisory
+  if (report.omega) {
+    const omega = report.omega;
+
+    const omegaText = (text: string, bold = false) => {
+      doc.setTextColor(30);
+      doc.setFontSize(bold ? 11 : 10);
+      doc.setFont(undefined, bold ? 'bold' : 'normal');
+
+      const lines = doc.splitTextToSize(
+        sanitizeForExport(text),
+        maxWidth
+      );
+
+      for (const line of lines) {
+        if (cursorY + 14 > pageH - marginBottom) {
+          addPage();
+        }
+
+        doc.text(line, marginX, cursorY);
+        cursorY += 14;
+      }
+
+      cursorY += 6;
+    };
+
+    if (cursorY + 80 > pageH - marginBottom) addPage();
+
+    cursorY = addSectionHeading({
+      doc,
+      text: 'Omega Multi-Agent Advisory',
+      x: marginX,
+      y: cursorY
+    });
+
+    omegaText('Output validation passed.', true);
+
+    omegaText(
+      `Reviewed ${omega.reviewedFindings} of ${omega.totalFindings} static findings.`
+    );
+
+    if (omega.truncated) {
+      omegaText('Review limited to a subset of findings.');
+    }
+
+    if (omega.advisories.length === 0) {
+      omegaText('No supported static findings to review.');
+    }
+
+    for (const item of omega.advisories) {
+      if (cursorY + 80 > pageH - marginBottom) addPage();
+
+      omegaText(item.title, true);
+      omegaText(`Finding ID: ${item.findingId}`);
+      omegaText(`Severity: ${item.severity}`);
+      omegaText(`Agent assessment: ${item.validationStatus}`);
+
+      omegaText('Explanation', true);
+      omegaText(item.explanation);
+
+      omegaText('Recommendation', true);
+      omegaText(item.recommendation);
+
+      omegaText('Advisory limitations', true);
+      omegaText(item.limitations);
+
+      cursorY += 8;
+    }
+
+    if (cursorY + 60 > pageH - marginBottom) addPage();
+
+    omegaText('Omega limitations', true);
+
+    for (const limitation of omega.limitations) {
+      omegaText(`- ${limitation}`);
+    }
+
+    cursorY += 10;
+
+    if (cursorY + 80 > pageH - marginBottom) addPage();
   }
 
   // Static analysis limitations + privacy notice

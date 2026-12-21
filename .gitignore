@@ -38,3 +38,32 @@ reports/
 
 # OS files
 Thumbs.db
+
+# Omega runtime and temporary files
+.omega/
+.omega-artifacts/
+*.bak
+omega-advisory/omega.workflow.qwen3.json
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+credentials/
+secrets/
+*.pem
+*.key
+*.p12
+*.crt
+
+
+# Stale compiled Omega validator copies
+omega-advisory/advisoryOutputValidator.js
+omega-advisory/workflowOutputGate.js
+
+
+# Unused original Omega scaffold
+omega-advisory/omega.blueprint.json
+omega-advisory/omega.simulation.json
+omega-advisory/tools.ts
+omega-advisory/skills.ts
