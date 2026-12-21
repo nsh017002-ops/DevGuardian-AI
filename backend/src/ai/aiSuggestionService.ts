@@ -218,9 +218,16 @@ function parseJsonFromModelText(text: string): unknown {
   }
 
   // Allow fenced JSON while still validating strict JSON.
-  const fenced = /^```(?:json)?\s*([\s\S]*)\s*```\s*$/.exec(trimmed);
-  const candidate = fenced ? fenced[1] : trimmed;
+   let candidate = trimmed;
 
+  if (
+    trimmed.length >= 6 &&
+    trimmed.startsWith('```') &&
+    trimmed.endsWith('```')
+  ) {
+    const start = trimmed.startsWith('```json') ? 7 : 3;
+    candidate = trimmed.slice(start, -3).trim();
+  }
   if (candidate.length > MAX_OUTPUT_CHARS) {
     throw new AiSuggestionsError('ai_output_too_large', 'AI output exceeded max output size');
   }

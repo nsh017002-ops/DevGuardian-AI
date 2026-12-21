@@ -85,8 +85,9 @@ export function CodeInputPanel({
         </div>
 
         <div className="mt-4">
-          <label className="text-xs text-slate-300">Code language</label>
+          <label htmlFor="code-language" className="text-xs text-slate-300">Code language</label>
           <select
+           id="code-language"
             className="mt-2 w-full appearance-none rounded-xl border border-white/10 bg-slate-900/50 px-3 py-2 text-sm text-slate-100 transition hover:bg-slate-900/60 focus:border-cyan-400/40 focus:ring-1 focus:ring-cyan-400/30"
             value={selectedLanguage}
             onChange={(e) => setSelectedLanguage(e.target.value)}

@@ -23,7 +23,7 @@ export function HealthStatus() {
       }
     }
 
-    run();
+    void run();
     return () => {
       cancelled = true;
     };

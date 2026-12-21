@@ -50,16 +50,24 @@ function hasOwn(obj: Record<string, unknown>, key: string): boolean {
 
 function unwrapSingleJsonMarkdownFence(raw: string): string {
   const trimmed = raw.trim();
-  const fence = trimmed.match(/^```(?:json)?\s*([\s\S]*)\s*```$/i);
-  if (!fence) return raw;
 
-  const inner = fence[1];
-  if (/^```/.test(inner.trim())) {
+  if (
+    trimmed.length < 6 ||
+    !trimmed.startsWith('```') ||
+    !trimmed.endsWith('```')
+  ) {
     return raw;
   }
+
+  const start = trimmed.slice(3, 7).toLowerCase() === 'json' ? 7 : 3;
+  const inner = trimmed.slice(start, -3).trim();
+
+  if (inner.startsWith('```')) {
+    return raw;
+  }
+
   return inner;
 }
-
 function tryParseJson(raw: string): { ok: true; value: unknown } | { ok: false; error: string } {
   try {
     const parsed = JSON.parse(raw);

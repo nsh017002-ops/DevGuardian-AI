@@ -95,8 +95,8 @@ export function getOllamaConfigFromEnv(): OllamaConfig {
   }
 
   // Prevent arbitrary paths (keep host+port only).
-  const pathname = url.pathname.replace(/\/+$/, '');
-  if (pathname !== '') {
+  const pathname = url.pathname;
+  if ([...pathname].some(char => char !== '/')) {
     return {
       baseUrl,
       model,

@@ -73,11 +73,12 @@ function ToggleRow({
         <div className="mt-1 text-xs text-slate-400">{description}</div>
       </div>
       <input
-        type="checkbox"
-        className="mt-1 h-5 w-5 accent-cyan-400"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-      />
+  type="checkbox"
+  aria-label={label}
+  className="mt-1 h-5 w-5 accent-cyan-400"
+  checked={checked}
+  onChange={(e) => onChange(e.target.checked)}
+/>
     </label>
   );
 }
