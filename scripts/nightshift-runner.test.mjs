@@ -8,6 +8,12 @@ import os from 'node:os';
 
 const RUNNER_PATH = path.resolve(process.cwd(), 'scripts', 'nightshift-runner.mjs');
 
+const DEFAULT_TASK_LIST_REL_PATHS = [
+  'backend/src/analyzers/analyzeEngine.ts',
+  'backend/src/routes/analyzeRoutes.ts',
+  'backend/src/analyzers/findings.ts',
+];
+
 function startMockApiServer({ analyzeHandler, omegaHandler, aiHandler }) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -162,6 +168,45 @@ function waitForExit(child, timeoutMs = 15_000) {
   });
 }
 
+async function setupRunnerStateDir({ prefix }) {
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), prefix));
+  const stateDir = path.join(tmp, 'state');
+  const taskListPath = await writeTaskList(stateDir, DEFAULT_TASK_LIST_REL_PATHS);
+  return { tmp, stateDir, taskListPath };
+}
+
+function spawnRunnerSmokeChild({ stateDir, taskListPath, port, maxTasksSmoke, analyzeTimeoutMs, extraArgs }) {
+  const smokeArgs = [
+    RUNNER_PATH,
+    '--smoke',
+    '--state-dir',
+    stateDir,
+    '--task-list',
+    taskListPath,
+    '--api-base',
+    `http://127.0.0.1:${port}`,
+    '--max-tasks-smoke',
+    String(maxTasksSmoke),
+    '--analyze-timeout-ms',
+    String(analyzeTimeoutMs),
+  ];
+
+  const child = spawn(process.execPath, [...smokeArgs, ...(extraArgs ?? [])], {
+    env: process.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  child.stdout.on('data', () => {});
+  child.stderr.on('data', () => {});
+  return child;
+}
+
+async function spawnRunnerSmokeAndWait({ stateDir, taskListPath, port, maxTasksSmoke, analyzeTimeoutMs, extraArgs }) {
+  const child = spawnRunnerSmokeChild({ stateDir, taskListPath, port, maxTasksSmoke, analyzeTimeoutMs, extraArgs });
+  const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
+  return { code, child };
+}
+
 async function runAll() {
   console.log('Running NightShift runner test suite...');
   let failures = 0;
@@ -179,13 +224,7 @@ async function runAll() {
   }
 
   await runTest('smoke run calls /api/analyze and conditionally /api/omega/advisories', async () => {
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-test-'));
-    const stateDir = path.join(tmp, 'state');
-    const taskListPath = await writeTaskList(stateDir, [
-      'backend/src/analyzers/analyzeEngine.ts',
-      'backend/src/routes/analyzeRoutes.ts',
-      'backend/src/analyzers/findings.ts',
-    ]);
+    const { stateDir, taskListPath } = await setupRunnerStateDir({ prefix: 'nightshift-test-' });
 
     let analyzeCalls = 0;
     let omegaCalls = 0;
@@ -278,14 +317,14 @@ async function runAll() {
       },
     });
 
-    const child = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '3', '--analyze-timeout-ms', '20000'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const { code } = await spawnRunnerSmokeAndWait({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 3,
+      analyzeTimeoutMs: 20000,
+      extraArgs: [],
     });
-    child.stdout.on('data', () => {});
-    child.stderr.on('data', () => {});
-
-    const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
 
     assert.equal(code, 0);
@@ -301,13 +340,7 @@ async function runAll() {
   });
 
   await runTest('resume after SIGTERM skips already completed tasks', async () => {
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-resume-'));
-    const stateDir = path.join(tmp, 'state');
-    const taskListPath = await writeTaskList(stateDir, [
-      'backend/src/analyzers/analyzeEngine.ts',
-      'backend/src/routes/analyzeRoutes.ts',
-      'backend/src/analyzers/findings.ts',
-    ]);
+    const { stateDir, taskListPath } = await setupRunnerStateDir({ prefix: 'nightshift-resume-' });
 
     const analyzeCallsFor = new Map();
     let omegaCalls = 0;
@@ -347,12 +380,14 @@ async function runAll() {
 
     const checkpointPath = path.join(stateDir, 'checkpoint.json');
 
-    const child1 = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '3', '--analyze-timeout-ms', '20000'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const child1 = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 3,
+      analyzeTimeoutMs: 20000,
+      extraArgs: [],
     });
-    child1.stdout.on('data', () => {});
-    child1.stderr.on('data', () => {});
 
     await waitForFile(checkpointPath);
 
@@ -383,12 +418,14 @@ async function runAll() {
     // Allow second analysis to proceed for restarted run.
     releaseSecond();
 
-    const child2 = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '3', '--analyze-timeout-ms', '20000'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const child2 = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 3,
+      analyzeTimeoutMs: 20000,
+      extraArgs: [],
     });
-    child2.stdout.on('data', () => {});
-    child2.stderr.on('data', () => {});
 
     const code2 = await new Promise((resolve) => child2.on('exit', (c) => resolve(c)));
     server.close();
@@ -407,13 +444,7 @@ async function runAll() {
   });
 
   await runTest('bounded retries backoff for /api/analyze (429)', async () => {
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-retry-analyze-'));
-    const stateDir = path.join(tmp, 'state');
-    const taskListPath = await writeTaskList(stateDir, [
-      'backend/src/analyzers/analyzeEngine.ts',
-      'backend/src/routes/analyzeRoutes.ts',
-      'backend/src/analyzers/findings.ts',
-    ]);
+    const { stateDir, taskListPath } = await setupRunnerStateDir({ prefix: 'nightshift-retry-analyze-' });
 
     let analyzeCalls = 0;
 
@@ -442,12 +473,14 @@ async function runAll() {
       }),
     });
 
-    const child = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '3', '--analyze-timeout-ms', '5000', '--omega-timeout-ms', '5000', '--max-retries-analyze', '1', '--max-retries-omega', '0'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 3,
+      analyzeTimeoutMs: 5000,
+      extraArgs: ['--omega-timeout-ms', '5000', '--max-retries-analyze', '1', '--max-retries-omega', '0'],
     });
-    child.stdout.on('data', () => {});
-    child.stderr.on('data', () => {});
 
     const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
@@ -466,13 +499,7 @@ async function runAll() {
   });
 
   await runTest('omega 429 respects Retry-After', async () => {
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-retry-omega-'));
-    const stateDir = path.join(tmp, 'state');
-    const taskListPath = await writeTaskList(stateDir, [
-      'backend/src/analyzers/analyzeEngine.ts',
-      'backend/src/routes/analyzeRoutes.ts',
-      'backend/src/analyzers/findings.ts',
-    ]);
+    const { stateDir, taskListPath } = await setupRunnerStateDir({ prefix: 'nightshift-retry-omega-' });
 
     let analyzeCalls = 0;
     let omegaCalls = 0;
@@ -522,12 +549,14 @@ async function runAll() {
       },
     });
 
-    const child = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '3', '--analyze-timeout-ms', '5000', '--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '1'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 3,
+      analyzeTimeoutMs: 5000,
+      extraArgs: ['--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '1'],
     });
-    child.stdout.on('data', () => {});
-    child.stderr.on('data', () => {});
 
     const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
@@ -546,13 +575,7 @@ async function runAll() {
   });
 
   await runTest('lock stale PID handling (active retains lock, dead reclaimed)', async () => {
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-lock-pid-'));
-    const stateDir = path.join(tmp, 'state');
-    const taskListPath = await writeTaskList(stateDir, [
-      'backend/src/analyzers/analyzeEngine.ts',
-      'backend/src/routes/analyzeRoutes.ts',
-      'backend/src/analyzers/findings.ts',
-    ]);
+    const { stateDir, taskListPath } = await setupRunnerStateDir({ prefix: 'nightshift-lock-pid-' });
 
     const dummy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'ignore', 'ignore'] });
 
@@ -568,12 +591,14 @@ async function runAll() {
       omegaHandler: async () => ({ status: 200, json: { status: 'validated', advisories: [], totalFindings: 0, reviewedFindings: 0, truncated: false } }),
     });
 
-    const childBlocked = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '1', '--analyze-timeout-ms', '5000', '--omega-timeout-ms', '5000'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const childBlocked = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 1,
+      analyzeTimeoutMs: 5000,
+      extraArgs: ['--omega-timeout-ms', '5000'],
     });
-    childBlocked.stdout.on('data', () => {});
-    childBlocked.stderr.on('data', () => {});
     const codeBlocked = await new Promise((resolve) => childBlocked.on('exit', (c) => resolve(c)));
     assert.notEqual(codeBlocked, 0);
 
@@ -585,12 +610,14 @@ async function runAll() {
       // ignore
     }
 
-    const childOk = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '1', '--analyze-timeout-ms', '5000', '--omega-timeout-ms', '5000'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const childOk = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 1,
+      analyzeTimeoutMs: 5000,
+      extraArgs: ['--omega-timeout-ms', '5000'],
     });
-    childOk.stdout.on('data', () => {});
-    childOk.stderr.on('data', () => {});
     const codeOk = await new Promise((resolve) => childOk.on('exit', (c) => resolve(c)));
 
     server.close();
@@ -598,13 +625,7 @@ async function runAll() {
   });
 
   await runTest('exit codes are non-zero when tasks fail', async () => {
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-fail-exit-'));
-    const stateDir = path.join(tmp, 'state');
-    const taskListPath = await writeTaskList(stateDir, [
-      'backend/src/analyzers/analyzeEngine.ts',
-      'backend/src/routes/analyzeRoutes.ts',
-      'backend/src/analyzers/findings.ts',
-    ]);
+    const { stateDir, taskListPath } = await setupRunnerStateDir({ prefix: 'nightshift-fail-exit-' });
 
     let analyzeCalls = 0;
 
@@ -622,12 +643,14 @@ async function runAll() {
       omegaHandler: async () => ({ status: 200, json: { status: 'validated', advisories: [], totalFindings: 0, reviewedFindings: 0, truncated: false } }),
     });
 
-    const child = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '2', '--analyze-timeout-ms', '5000', '--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '0'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 2,
+      analyzeTimeoutMs: 5000,
+      extraArgs: ['--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '0'],
     });
-    child.stdout.on('data', () => {});
-    child.stderr.on('data', () => {});
 
     const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
@@ -635,13 +658,7 @@ async function runAll() {
   });
 
   await runTest('morning report separates Omega validated/rejected/failed', async () => {
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-omega-report-'));
-    const stateDir = path.join(tmp, 'state');
-    const taskListPath = await writeTaskList(stateDir, [
-      'backend/src/analyzers/analyzeEngine.ts',
-      'backend/src/routes/analyzeRoutes.ts',
-      'backend/src/analyzers/findings.ts',
-    ]);
+    const { stateDir, taskListPath } = await setupRunnerStateDir({ prefix: 'nightshift-omega-report-' });
 
     let analyzeCalls = 0;
     const { server, port } = await startMockApiServer({
@@ -677,12 +694,14 @@ async function runAll() {
       },
     });
 
-    const child = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '3', '--analyze-timeout-ms', '5000', '--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '0'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 3,
+      analyzeTimeoutMs: 5000,
+      extraArgs: ['--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '0'],
     });
-    child.stdout.on('data', () => {});
-    child.stderr.on('data', () => {});
 
     const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
@@ -698,6 +717,7 @@ async function runAll() {
   });
 
   await runTest('prevents simultaneous runner instances using a lock file', async () => {
+	    let analyzeCalls = 0;
     const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-lock-'));
     const stateDir = path.join(tmp, 'state');
     const taskListPath = await writeTaskList(stateDir, [
@@ -707,7 +727,12 @@ async function runAll() {
     ]);
 
     const { server, port } = await startMockApiServer({
-      analyzeHandler: async () => ({ status: 200, json: { status: 'ok', language: 'typescript', syntaxErrors: [], ruleFindings: [] } }),
+      analyzeHandler: async () => {
+	        analyzeCalls += 1;
+	        // Keep the first runner busy long enough that the second one reliably observes the lock.
+	        if (analyzeCalls === 1) await delay(2000);
+	        return { status: 200, json: { status: 'ok', language: 'typescript', syntaxErrors: [], ruleFindings: [] } };
+	      },
       omegaHandler: async () => ({ status: 200, json: { status: 'validated', advisories: [], totalFindings: 0, reviewedFindings: 0, truncated: false } }),
     });
 

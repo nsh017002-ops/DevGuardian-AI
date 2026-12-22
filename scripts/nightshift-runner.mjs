@@ -645,19 +645,25 @@ function makeJsonlWriter(filePath) {
 
 // ---------- API calls ----------
 
-async function aiSuggestions({
-  apiBase,
-  filename,
-  language,
-  sourceCode,
+function isRetryableNetworkError(e) {
+  return (
+    isAbortError(e) ||
+    String(e?.message ?? '').toLowerCase().includes('fetch') ||
+    String(e?.message ?? '').toLowerCase().includes('network')
+  );
+}
+
+async function requestJsonWithRetries({
+  url,
   timeoutMs,
+  abortSignal,
   maxRetries,
+  requestOptions,
   onAttempt,
   onRetry,
-  abortSignal,
+  exhaustedErrorMessage,
+  handleHttpFailure,
 }) {
-  const url = `${apiBase}/api/ai/suggestions`;
-
   let totalActiveWorkMs = 0;
   let totalWaitMs = 0;
   let lastHttpStatus = null;
@@ -668,44 +674,16 @@ async function aiSuggestions({
 
     const requestStarted = Date.now();
     try {
-      const { res, body } = await fetchJsonWithTimeout(
-        url,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sourceCode,
-            filename,
-            language,
-          }),
-        },
-        timeoutMs,
-        abortSignal
-      );
+      const { res, body } = await fetchJsonWithTimeout(url, requestOptions, timeoutMs, abortSignal);
 
       const activeMs = Date.now() - requestStarted;
       totalActiveWorkMs += activeMs;
       lastHttpStatus = res.status;
 
       if (!res.ok) {
-        const retryable = attempt < maxRetries && isRetryableHttpStatus(res.status);
-        if (retryable) {
-          let waitMs = null;
-          if (res.status === 429) {
-            const retryAfter = parseRetryAfterMs(res.headers.get('retry-after'));
-            waitMs = retryAfter ?? computeBackoffMs({
-              attemptIndex: attempt,
-              baseMs: OMEGA_BUSY_BASE_BACKOFF_MS,
-              maxMs: OMEGA_BUSY_MAX_BACKOFF_MS,
-            });
-          } else {
-            waitMs = computeBackoffMs({
-              attemptIndex: attempt,
-              baseMs: RETRY_BASE_BACKOFF_MS,
-              maxMs: RETRY_MAX_BACKOFF_MS,
-            });
-          }
-
+        const httpFailure = handleHttpFailure({ res, body, attempt, attemptNo });
+        if (httpFailure?.retryable) {
+          const waitMs = httpFailure.waitMs;
           totalWaitMs += waitMs;
           onRetry?.({
             attemptNo,
@@ -739,12 +717,7 @@ async function aiSuggestions({
       const activeMs = Date.now() - requestStarted;
       totalActiveWorkMs += activeMs;
 
-      const retryable = attempt < maxRetries && (
-        isAbortError(e) ||
-        String(e?.message ?? '').toLowerCase().includes('fetch') ||
-        String(e?.message ?? '').toLowerCase().includes('network')
-      );
-
+      const retryable = attempt < maxRetries && isRetryableNetworkError(e);
       if (retryable) {
         const waitMs = computeBackoffMs({
           attemptIndex: attempt,
@@ -780,274 +753,158 @@ async function aiSuggestions({
     activeWorkMs: totalActiveWorkMs,
     waitMs: totalWaitMs,
     httpStatus: lastHttpStatus,
-    error: { message: 'ai suggestions retries exhausted' },
+    error: { message: exhaustedErrorMessage },
   };
 }
 
-async function analyzeSource({
-  apiBase,
-  filename,
-  language,
-  sourceCode,
-  timeoutMs,
-  maxRetries,
-  onAttempt,
-  onRetry,
-  abortSignal,
-}) {
-  const url = `${apiBase}/api/analyze`;
+async function aiSuggestions({
+    apiBase,
+    filename,
+    language,
+    sourceCode,
+    timeoutMs,
+    maxRetries,
+    onAttempt,
+    onRetry,
+    abortSignal,
+  }) {
+    const url = `${apiBase}/api/ai/suggestions`;
 
-  let totalActiveWorkMs = 0;
-  let totalWaitMs = 0;
-  let lastHttpStatus = null;
+    return requestJsonWithRetries({
+      url,
+      timeoutMs,
+      abortSignal,
+      maxRetries,
+      onAttempt,
+      onRetry,
+      exhaustedErrorMessage: 'ai suggestions retries exhausted',
+      requestOptions: {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceCode, filename, language }),
+      },
+      handleHttpFailure: ({ res, attempt }) => {
+        const retryable = attempt < maxRetries && isRetryableHttpStatus(res.status);
+        if (!retryable) return { retryable: false };
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const attemptNo = attempt + 1;
-    onAttempt?.(attemptNo);
+        if (res.status === 429) {
+          const retryAfter = parseRetryAfterMs(res.headers.get('retry-after'));
+          const waitMs = retryAfter ?? computeBackoffMs({
+            attemptIndex: attempt,
+            baseMs: OMEGA_BUSY_BASE_BACKOFF_MS,
+            maxMs: OMEGA_BUSY_MAX_BACKOFF_MS,
+          });
+          return { retryable: true, waitMs };
+        }
 
-    const requestStarted = Date.now();
-    try {
-      const { res, body } = await fetchJsonWithTimeout(
-        url,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sourceCode, filename, language }),
-        },
-        timeoutMs,
-        abortSignal
-      );
-
-      const activeMs = Date.now() - requestStarted;
-      totalActiveWorkMs += activeMs;
-      lastHttpStatus = res.status;
-
-      if (!res.ok) {
-        const retryable = isRetryableHttpStatus(res.status) && attempt < maxRetries;
-        if (retryable) {
-          const waitMs = computeBackoffMs({
+        return {
+          retryable: true,
+          waitMs: computeBackoffMs({
             attemptIndex: attempt,
             baseMs: RETRY_BASE_BACKOFF_MS,
             maxMs: RETRY_MAX_BACKOFF_MS,
-          });
-
-          totalWaitMs += waitMs;
-          onRetry?.({
-            attemptNo,
-            nextAttemptNo: attemptNo + 1,
-            httpStatus: res.status,
-            reason: `HTTP ${res.status}`,
-            waitMs,
-          });
-
-          await waitWithAbort(abortSignal, waitMs);
-          continue;
-        }
-
-        return {
-          ok: false,
-          activeWorkMs: totalActiveWorkMs,
-          waitMs: totalWaitMs,
-          httpStatus: res.status,
-          error: body,
+          }),
         };
-      }
-
-      return {
-        ok: true,
-        activeWorkMs: totalActiveWorkMs,
-        waitMs: totalWaitMs,
-        httpStatus: res.status,
-        data: body,
-      };
-    } catch (e) {
-      const activeMs = Date.now() - requestStarted;
-      totalActiveWorkMs += activeMs;
-
-      const retryable = attempt < maxRetries && (
-        isAbortError(e) ||
-        String(e?.message ?? '').toLowerCase().includes('fetch') ||
-        String(e?.message ?? '').toLowerCase().includes('network')
-      );
-
-      if (retryable) {
-        const waitMs = computeBackoffMs({
-          attemptIndex: attempt,
-          baseMs: RETRY_BASE_BACKOFF_MS,
-          maxMs: RETRY_MAX_BACKOFF_MS,
-        });
-
-        totalWaitMs += waitMs;
-        onRetry?.({
-          attemptNo,
-          nextAttemptNo: attemptNo + 1,
-          httpStatus: lastHttpStatus,
-          reason: defaultErrorSummary(e).message,
-          waitMs,
-        });
-
-        await waitWithAbort(abortSignal, waitMs);
-        continue;
-      }
-
-      return {
-        ok: false,
-        activeWorkMs: totalActiveWorkMs,
-        waitMs: totalWaitMs,
-        httpStatus: null,
-        error: defaultErrorSummary(e),
-      };
-    }
+      },
+    });
   }
 
-  return {
-    ok: false,
-    activeWorkMs: totalActiveWorkMs,
-    waitMs: totalWaitMs,
-    httpStatus: lastHttpStatus,
-    error: { message: 'analyze retries exhausted' },
-  };
-}
+async function analyzeSource({
+    apiBase,
+    filename,
+    language,
+    sourceCode,
+    timeoutMs,
+    maxRetries,
+    onAttempt,
+    onRetry,
+    abortSignal,
+  }) {
+    const url = `${apiBase}/api/analyze`;
+
+    return requestJsonWithRetries({
+      url,
+      timeoutMs,
+      abortSignal,
+      maxRetries,
+      onAttempt,
+      onRetry,
+      exhaustedErrorMessage: 'analyze retries exhausted',
+      requestOptions: {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceCode, filename, language }),
+      },
+      handleHttpFailure: ({ res, attempt }) => {
+        const retryable = attempt < maxRetries && isRetryableHttpStatus(res.status);
+        if (!retryable) return { retryable: false };
+
+        return {
+          retryable: true,
+          waitMs: computeBackoffMs({
+            attemptIndex: attempt,
+            baseMs: RETRY_BASE_BACKOFF_MS,
+            maxMs: RETRY_MAX_BACKOFF_MS,
+          }),
+        };
+      },
+    });
+  }
 
 async function omegaAdvisories({
-  apiBase,
-  language,
-  sourceCode,
-  timeoutMs,
-  maxRetries,
-  onAttempt,
-  onRetry,
-  abortSignal,
-}) {
-  const url = `${apiBase}/api/omega/advisories`;
+    apiBase,
+    language,
+    sourceCode,
+    timeoutMs,
+    maxRetries,
+    onAttempt,
+    onRetry,
+    abortSignal,
+  }) {
+    const url = `${apiBase}/api/omega/advisories`;
 
-  let totalActiveWorkMs = 0;
-  let totalWaitMs = 0;
-  let lastHttpStatus = null;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const attemptNo = attempt + 1;
-    onAttempt?.(attemptNo);
-
-    const requestStarted = Date.now();
-    try {
-      const { res, body } = await fetchJsonWithTimeout(
-        url,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sourceCode, language }),
-        },
-        timeoutMs,
-        abortSignal
-      );
-
-      const activeMs = Date.now() - requestStarted;
-      totalActiveWorkMs += activeMs;
-      lastHttpStatus = res.status;
-
-      if (!res.ok) {
+    return requestJsonWithRetries({
+      url,
+      timeoutMs,
+      abortSignal,
+      maxRetries,
+      onAttempt,
+      onRetry,
+      exhaustedErrorMessage: 'omega retries exhausted',
+      requestOptions: {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceCode, language }),
+      },
+      handleHttpFailure: ({ res, attempt }) => {
         const retryable = attempt < maxRetries && (res.status === 408 || res.status === 429 || (res.status >= 500 && res.status <= 599));
-        if (retryable) {
-          let waitMs = null;
+        if (!retryable) return { retryable: false };
 
-          if (res.status === 429) {
-            // Respect Retry-After when available.
-            const retryAfter = parseRetryAfterMs(res.headers.get('retry-after'));
-            if (retryAfter != null) {
-              waitMs = retryAfter;
-            } else {
-              waitMs = computeBackoffMs({
+        if (res.status === 429) {
+          // Respect Retry-After when available.
+          const retryAfter = parseRetryAfterMs(res.headers.get('retry-after'));
+          const waitMs = retryAfter != null
+            ? retryAfter
+            : computeBackoffMs({
                 attemptIndex: attempt,
                 baseMs: OMEGA_BUSY_BASE_BACKOFF_MS,
                 maxMs: OMEGA_BUSY_MAX_BACKOFF_MS,
               });
-            }
-          } else {
-            waitMs = computeBackoffMs({
-              attemptIndex: attempt,
-              baseMs: RETRY_BASE_BACKOFF_MS,
-              maxMs: RETRY_MAX_BACKOFF_MS,
-            });
-          }
 
-          totalWaitMs += waitMs;
-          onRetry?.({
-            attemptNo,
-            nextAttemptNo: attemptNo + 1,
-            httpStatus: res.status,
-            reason: `HTTP ${res.status}`,
-            waitMs,
-          });
-
-          await waitWithAbort(abortSignal, waitMs);
-          continue;
+          return { retryable: true, waitMs };
         }
 
         return {
-          ok: false,
-          activeWorkMs: totalActiveWorkMs,
-          waitMs: totalWaitMs,
-          httpStatus: res.status,
-          error: body,
+          retryable: true,
+          waitMs: computeBackoffMs({
+            attemptIndex: attempt,
+            baseMs: RETRY_BASE_BACKOFF_MS,
+            maxMs: RETRY_MAX_BACKOFF_MS,
+          }),
         };
-      }
-
-      return {
-        ok: true,
-        activeWorkMs: totalActiveWorkMs,
-        waitMs: totalWaitMs,
-        httpStatus: res.status,
-        data: body,
-      };
-    } catch (e) {
-      const activeMs = Date.now() - requestStarted;
-      totalActiveWorkMs += activeMs;
-
-      const retryable = attempt < maxRetries && (
-        isAbortError(e) ||
-        String(e?.message ?? '').toLowerCase().includes('fetch') ||
-        String(e?.message ?? '').toLowerCase().includes('network')
-      );
-
-      if (retryable) {
-        const waitMs = computeBackoffMs({
-          attemptIndex: attempt,
-          baseMs: RETRY_BASE_BACKOFF_MS,
-          maxMs: RETRY_MAX_BACKOFF_MS,
-        });
-
-        totalWaitMs += waitMs;
-        onRetry?.({
-          attemptNo,
-          nextAttemptNo: attemptNo + 1,
-          httpStatus: lastHttpStatus,
-          reason: defaultErrorSummary(e).message,
-          waitMs,
-        });
-
-        await waitWithAbort(abortSignal, waitMs);
-        continue;
-      }
-
-      return {
-        ok: false,
-        activeWorkMs: totalActiveWorkMs,
-        waitMs: totalWaitMs,
-        httpStatus: null,
-        error: defaultErrorSummary(e),
-      };
-    }
+      },
+    });
   }
-
-  return {
-    ok: false,
-    activeWorkMs: totalActiveWorkMs,
-    waitMs: totalWaitMs,
-    httpStatus: lastHttpStatus,
-    error: { message: 'omega retries exhausted' },
-  };
-}
 
 // ---------- Report generation ----------
 
@@ -1144,8 +1001,8 @@ function writeMorningReports({ state, outDir, runId }) {
   mdLines.push(`- Mode: **${state.mode}**`);
   mdLines.push(`- Started (UTC): ${state.startedAt}`);
   mdLines.push(`- Ended (UTC): ${endedAt}`);
-  mdLines.push(`- Elapsed wall time: **${formatMs(elapsedMs ?? NaN)}**`);
-  mdLines.push(`- Active work time: **${formatMs(activeWorkMs ?? NaN)}**`);
+  mdLines.push(`- Elapsed wall time: **${formatMs(elapsedMs ?? Number.NaN)}**`);
+  mdLines.push(`- Active work time: **${formatMs(activeWorkMs ?? Number.NaN)}**`);
   mdLines.push('');
   mdLines.push('## Task summary');
   mdLines.push('');
@@ -1167,7 +1024,7 @@ function writeMorningReports({ state, outDir, runId }) {
     mdLines.push('|---|---|---:|---:|---|');
     for (const [id, t] of failedTasks) {
       const err = t.lastError?.message ? t.lastError.message : safeToString(t.lastError);
-          mdLines.push('| `' + id + '` | ' + t.status + ' | ' + t.attempts + ' | ' + formatMs(t.durationMs ?? NaN) + ' | ' + err.replaceAll('|', '\\|') + ' |');
+          mdLines.push('| `' + id + '` | ' + t.status + ' | ' + t.attempts + ' | ' + formatMs(t.durationMs ?? Number.NaN) + ' | ' + err.replaceAll('|', '\\|') + ' |');
     }
   }
 
