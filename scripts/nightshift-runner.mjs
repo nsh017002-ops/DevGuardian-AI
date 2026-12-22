@@ -1153,6 +1153,24 @@ async function main() {
     await atomicWriteJson(checkpointPath, state);
   }
 
+  function failTask({ t, taskId, relPath, step, error, taskActiveWorkMs, taskWaitMs }) {
+    t.status = 'failed';
+    t.lastError = typeof error === 'object' && error ? error : defaultErrorSummary(error);
+    t.finishedAt = toIsoUtc();
+    t.durationMs = taskActiveWorkMs;
+    t.retryWaitMs = taskWaitMs;
+
+    log({
+      event: 'task_failed',
+      taskId,
+      relPath,
+      ...(step ? { step } : {}),
+      error: t.lastError,
+      activeWorkMs: t.durationMs,
+      waitMs: t.retryWaitMs,
+    });
+  }
+
   try {
     log({ event: 'run_start', mode: args.mode, taskCount: orderedTaskIds.length });
 
@@ -1392,20 +1410,17 @@ async function main() {
             waitMs: aiRes.waitMs,
             error: aiRes.error,
           };
-          t.status = 'failed';
-          t.lastError = typeof aiRes.error === 'object' && aiRes.error ? aiRes.error : defaultErrorSummary(aiRes.error);
-          t.finishedAt = toIsoUtc();
-          t.durationMs = taskActiveWorkMs;
-          t.retryWaitMs = taskWaitMs;
-          log({
-            event: 'task_failed',
+
+          failTask({
+            t,
             taskId,
             relPath,
             step: 'ai',
-            error: t.lastError,
-            activeWorkMs: t.durationMs,
-            waitMs: t.retryWaitMs,
+            error: aiRes.error,
+            taskActiveWorkMs,
+            taskWaitMs,
           });
+
           activeWorkMs += t.durationMs;
           await persistCheckpoint();
           continue;
@@ -1467,20 +1482,17 @@ async function main() {
               waitMs: omegaRes.waitMs,
               error: omegaRes.error,
             };
-            t.status = 'failed';
-            t.lastError = typeof omegaRes.error === 'object' && omegaRes.error ? omegaRes.error : defaultErrorSummary(omegaRes.error);
-            t.finishedAt = toIsoUtc();
-            t.durationMs = taskActiveWorkMs;
-            t.retryWaitMs = taskWaitMs;
-            log({
-              event: 'task_failed',
+
+            failTask({
+              t,
               taskId,
               relPath,
               step: 'omega',
-              error: t.lastError,
-              activeWorkMs: t.durationMs,
-              waitMs: t.retryWaitMs,
+              error: omegaRes.error,
+              taskActiveWorkMs,
+              taskWaitMs,
             });
+
             activeWorkMs += t.durationMs;
             await persistCheckpoint();
             continue;
@@ -1551,12 +1563,7 @@ async function main() {
           break;
         }
 
-        t.status = 'failed';
-        t.lastError = err;
-        t.finishedAt = toIsoUtc();
-        t.durationMs = taskActiveWorkMs;
-        t.retryWaitMs = taskWaitMs;
-        log({ event: 'task_failed', taskId, relPath, error: err, activeWorkMs: t.durationMs, waitMs: t.retryWaitMs });
+        failTask({ t, taskId, relPath, step: undefined, error: err, taskActiveWorkMs, taskWaitMs });
         activeWorkMs += t.durationMs;
         await persistCheckpoint();
       } finally {

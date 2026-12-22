@@ -14,6 +14,51 @@ const DEFAULT_TASK_LIST_REL_PATHS = [
   'backend/src/analyzers/findings.ts',
 ];
 
+const BUG_UNUSED_VARIABLE_FINDING_BASE = {
+  ruleId: 'BUG-UNUSED-VARIABLE',
+  title: 'BUG',
+  category: 'bug',
+  severity: 'low',
+  confidence: 'low',
+  description: 'd',
+  remediation: 'r',
+};
+
+function bugUnusedVariableFinding({ filename, line = 1, column = 1 }) {
+  return {
+    ...BUG_UNUSED_VARIABLE_FINDING_BASE,
+    filename,
+    line,
+    column,
+  };
+}
+
+function analyzeOkResponse({ language = 'typescript', syntaxErrors = [], ruleFindings = [] } = {}) {
+  return {
+    status: 200,
+    json: {
+      status: 'ok',
+      language,
+      syntaxErrors,
+      ruleFindings,
+    },
+  };
+}
+
+function omegaValidatedResponse({ advisories = [], totalFindings, reviewedFindings, truncated = false } = {}) {
+  const count = advisories.length;
+  return {
+    status: 200,
+    json: {
+      status: 'validated',
+      advisories,
+      totalFindings: typeof totalFindings === 'number' ? totalFindings : count,
+      reviewedFindings: typeof reviewedFindings === 'number' ? reviewedFindings : count,
+      truncated,
+    },
+  };
+}
+
 function startMockApiServer({ analyzeHandler, omegaHandler, aiHandler }) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -32,8 +77,7 @@ function startMockApiServer({ analyzeHandler, omegaHandler, aiHandler }) {
       }
 
       try {
-        if (req.method === 'POST' && url.pathname === '/api/analyze') {
-          const result = await analyzeHandler({ body });
+        function respondJson(result) {
           res.statusCode = result.status;
           res.setHeader('content-type', 'application/json');
           if (result.headers && typeof result.headers === 'object') {
@@ -42,19 +86,17 @@ function startMockApiServer({ analyzeHandler, omegaHandler, aiHandler }) {
             }
           }
           res.end(JSON.stringify(result.json));
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/analyze') {
+          const result = await analyzeHandler({ body });
+          respondJson(result);
           return;
         }
 
         if (req.method === 'POST' && url.pathname === '/api/omega/advisories') {
           const result = await omegaHandler({ body });
-          res.statusCode = result.status;
-          res.setHeader('content-type', 'application/json');
-          if (result.headers && typeof result.headers === 'object') {
-            for (const [k, v] of Object.entries(result.headers)) {
-              res.setHeader(k, String(v));
-            }
-          }
-          res.end(JSON.stringify(result.json));
+          respondJson(result);
           return;
         }
 
@@ -71,21 +113,12 @@ function startMockApiServer({ analyzeHandler, omegaHandler, aiHandler }) {
               ai: { summary: 'ok', suggestions: [], limitations: [] }
             }
           })))( { body } );
-          res.statusCode = result.status;
-          res.setHeader('content-type', 'application/json');
-          if (result.headers && typeof result.headers === 'object') {
-            for (const [k, v] of Object.entries(result.headers)) {
-              res.setHeader(k, String(v));
-            }
-          }
-          res.end(JSON.stringify(result.json));
+          respondJson(result);
           return;
         }
 
         if (req.method === 'GET' && url.pathname === '/api/omega/status') {
-          res.statusCode = 200;
-          res.setHeader('content-type', 'application/json');
-          res.end(JSON.stringify({ status: 'ok' }));
+          respondJson({ status: 200, json: { status: 'ok' } });
           return;
         }
 
@@ -148,6 +181,27 @@ async function waitForFile(filePath, timeoutMs = 10_000) {
     }
   }
   throw new Error(`Timed out waiting for ${filePath}`);
+}
+
+async function readRunEvents(jsonlPath) {
+  await waitForFile(jsonlPath);
+  const raw = fs.readFileSync(jsonlPath, 'utf8');
+  const lines = raw.split(/\r?\n/).filter(Boolean);
+  return lines.map((l) => JSON.parse(l));
+}
+
+function assertHttp429RetryWait({ events, retryEventName, minWaitMs }) {
+  const retryEvents = events.filter((e) => e.event === retryEventName);
+  assert.ok(retryEvents.length >= 1);
+
+  const any429 = retryEvents.some(
+    (e) =>
+      e.reason &&
+      String(e.reason).includes('HTTP 429') &&
+      typeof e.waitMs === 'number' &&
+      e.waitMs >= minWaitMs
+  );
+  assert.ok(any429);
 }
 
 function waitForExit(child, timeoutMs = 15_000) {
@@ -240,67 +294,37 @@ async function runAll() {
         // Second: unsupported finding only => omega NOT called.
         // Third: syntax errors => omega NOT called.
         if (analyzeCalls === 1) {
-          return {
-            status: 200,
-            json: {
-              status: 'ok',
-              language: 'typescript',
-              syntaxErrors: [],
-              ruleFindings: [{
-                ruleId: 'BUG-UNUSED-VARIABLE',
-                title: 'BUG',
-                category: 'bug',
-                severity: 'low',
-                confidence: 'low',
-                description: 'd',
-                filename: filename,
-                line: 1,
-                column: 1,
-                remediation: 'r',
-              }],
-            },
-          };
+          return analyzeOkResponse({
+            ruleFindings: [bugUnusedVariableFinding({ filename })],
+          });
         }
 
         if (analyzeCalls === 2) {
-          return {
-            status: 200,
-            json: {
-              status: 'ok',
-              language: 'typescript',
-              syntaxErrors: [],
-              ruleFindings: [{
-                ruleId: 'UNKNOWN-RULE',
-                title: 'X',
-                category: 'bug',
-                severity: 'low',
-                confidence: 'low',
-                description: 'd',
-                filename: filename,
-                line: 1,
-                column: 1,
-                remediation: 'r',
-              }],
-            },
-          };
+          return analyzeOkResponse({
+            ruleFindings: [{
+              ruleId: 'UNKNOWN-RULE',
+              title: 'X',
+              category: 'bug',
+              severity: 'low',
+              confidence: 'low',
+              description: 'd',
+              filename: filename,
+              line: 1,
+              column: 1,
+              remediation: 'r',
+            }],
+          });
         }
 
-        return {
-          status: 200,
-          json: {
-            status: 'ok',
-            language: 'typescript',
-            syntaxErrors: [{ message: 'syntax', line: 1, column: 1 }],
-          },
-        };
+        return analyzeOkResponse({
+          syntaxErrors: [{ message: 'syntax', line: 1, column: 1 }],
+        });
       },
       omegaHandler: async () => {
         omegaCalls += 1;
-        return {
-          status: 200,
-          json: {
-            status: 'validated',
-            advisories: [{
+        return omegaValidatedResponse({
+          advisories: [
+            {
               findingId: 'DG-1',
               title: 'BUG-UNUSED-VARIABLE',
               explanation: 'e',
@@ -308,12 +332,9 @@ async function runAll() {
               recommendation: 'rec',
               validationStatus: 'valid',
               limitations: 'l',
-            }],
-            totalFindings: 1,
-            reviewedFindings: 1,
-            truncated: false,
-          },
-        };
+            },
+          ],
+        });
       },
     });
 
@@ -331,11 +352,8 @@ async function runAll() {
     assert.equal(analyzeCalls, 3);
     assert.equal(omegaCalls, 1);
 
-    const jsonl = path.join(stateDir, 'run.jsonl');
-    await waitForFile(jsonl);
-    const raw = fs.readFileSync(jsonl, 'utf8');
-    const lines = raw.split(/\r?\n/).filter(Boolean);
-    assert.ok(lines.length >= 5);
+    const events = await readRunEvents(path.join(stateDir, 'run.jsonl'));
+    assert.ok(events.length >= 5);
     assert.ok(firstAnalyzeFilename.value);
   });
 
@@ -360,21 +378,21 @@ async function runAll() {
 
         // 1st analysis: respond immediately.
         if (analyzeCallsFor.size === 1 && (analyzeCallsFor.get(filename) ?? 0) === 1) {
-          return { status: 200, json: { status: 'ok', language: 'typescript', syntaxErrors: [], ruleFindings: [] } };
+          return analyzeOkResponse();
         }
 
         // 2nd analysis overall: delay until we interrupt.
         // We detect this by: first task file already has 1 call, and we are seeing a new filename (task 2).
         if (analyzeCallsFor.size >= 2) {
           await secondBlocked;
-          return { status: 200, json: { status: 'ok', language: 'typescript', syntaxErrors: [], ruleFindings: [] } };
+          return analyzeOkResponse();
         }
 
-        return { status: 200, json: { status: 'ok', language: 'typescript', syntaxErrors: [], ruleFindings: [] } };
+        return analyzeOkResponse();
       },
       omegaHandler: async () => {
         omegaCalls += 1;
-        return { status: 200, json: { status: 'validated', advisories: [], totalFindings: 0, reviewedFindings: 0, truncated: false } };
+        return omegaValidatedResponse();
       },
     });
 
@@ -457,23 +475,12 @@ async function runAll() {
             json: { error: 'rate limited' },
           };
         }
-        return {
-          status: 200,
-          json: {
-            status: 'ok',
-            language: 'typescript',
-            syntaxErrors: [],
-            ruleFindings: [],
-          },
-        };
+        return analyzeOkResponse();
       },
-      omegaHandler: async () => ({
-        status: 200,
-        json: { status: 'validated', advisories: [], totalFindings: 0, reviewedFindings: 0, truncated: false },
-      }),
+      omegaHandler: async () => omegaValidatedResponse(),
     });
 
-    const child = spawnRunnerSmokeChild({
+    const { code } = await spawnRunnerSmokeAndWait({
       stateDir,
       taskListPath,
       port,
@@ -481,21 +488,15 @@ async function runAll() {
       analyzeTimeoutMs: 5000,
       extraArgs: ['--omega-timeout-ms', '5000', '--max-retries-analyze', '1', '--max-retries-omega', '0'],
     });
-
-    const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
     assert.equal(code, 0);
 
-    const jsonl = path.join(stateDir, 'run.jsonl');
-    await waitForFile(jsonl);
-    const lines = fs.readFileSync(jsonl, 'utf8').split(/\r?\n/).filter(Boolean);
-    const events = lines.map((l) => JSON.parse(l));
-
-    const retryEvents = events.filter((e) => e.event === 'task_analysis_retry_wait');
-    assert.ok(retryEvents.length >= 1);
-
-    const any429 = retryEvents.some((e) => e.reason && String(e.reason).includes('HTTP 429') && typeof e.waitMs === 'number' && e.waitMs > 0);
-    assert.ok(any429);
+    const events = await readRunEvents(path.join(stateDir, 'run.jsonl'));
+    assertHttp429RetryWait({
+      events,
+      retryEventName: 'task_analysis_retry_wait',
+      minWaitMs: 1,
+    });
   });
 
   await runTest('omega 429 respects Retry-After', async () => {
@@ -549,7 +550,7 @@ async function runAll() {
       },
     });
 
-    const child = spawnRunnerSmokeChild({
+    const { code } = await spawnRunnerSmokeAndWait({
       stateDir,
       taskListPath,
       port,
@@ -558,20 +559,15 @@ async function runAll() {
       extraArgs: ['--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '1'],
     });
 
-    const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
     assert.equal(code, 0);
 
-    const jsonl = path.join(stateDir, 'run.jsonl');
-    await waitForFile(jsonl);
-    const lines = fs.readFileSync(jsonl, 'utf8').split(/\r?\n/).filter(Boolean);
-    const events = lines.map((l) => JSON.parse(l));
-
-    const retryEvents = events.filter((e) => e.event === 'task_omega_retry_wait');
-    assert.ok(retryEvents.length >= 1);
-
-    const any429 = retryEvents.some((e) => e.reason && String(e.reason).includes('HTTP 429') && typeof e.waitMs === 'number' && e.waitMs >= 50);
-    assert.ok(any429);
+    const events = await readRunEvents(path.join(stateDir, 'run.jsonl'));
+    assertHttp429RetryWait({
+      events,
+      retryEventName: 'task_omega_retry_wait',
+      minWaitMs: 50,
+    });
   });
 
   await runTest('lock stale PID handling (active retains lock, dead reclaimed)', async () => {
@@ -587,11 +583,11 @@ async function runAll() {
 
     // Mock API (should not be called in the first attempt because the lock blocks early).
     const { server, port } = await startMockApiServer({
-      analyzeHandler: async () => ({ status: 200, json: { status: 'ok', language: 'typescript', syntaxErrors: [], ruleFindings: [] } }),
-      omegaHandler: async () => ({ status: 200, json: { status: 'validated', advisories: [], totalFindings: 0, reviewedFindings: 0, truncated: false } }),
+      analyzeHandler: async () => analyzeOkResponse(),
+      omegaHandler: async () => omegaValidatedResponse(),
     });
 
-    const childBlocked = spawnRunnerSmokeChild({
+    const { code: codeBlocked } = await spawnRunnerSmokeAndWait({
       stateDir,
       taskListPath,
       port,
@@ -599,7 +595,6 @@ async function runAll() {
       analyzeTimeoutMs: 5000,
       extraArgs: ['--omega-timeout-ms', '5000'],
     });
-    const codeBlocked = await new Promise((resolve) => childBlocked.on('exit', (c) => resolve(c)));
     assert.notEqual(codeBlocked, 0);
 
     // Kill dummy process; second runner should reclaim stale lock.
@@ -610,7 +605,7 @@ async function runAll() {
       // ignore
     }
 
-    const childOk = spawnRunnerSmokeChild({
+    const { code: codeOk } = await spawnRunnerSmokeAndWait({
       stateDir,
       taskListPath,
       port,
@@ -618,7 +613,6 @@ async function runAll() {
       analyzeTimeoutMs: 5000,
       extraArgs: ['--omega-timeout-ms', '5000'],
     });
-    const codeOk = await new Promise((resolve) => childOk.on('exit', (c) => resolve(c)));
 
     server.close();
     assert.equal(codeOk, 0);
@@ -635,15 +629,12 @@ async function runAll() {
         if (analyzeCalls === 1) {
           return { status: 500, json: { error: 'server error' } };
         }
-        return {
-          status: 200,
-          json: { status: 'ok', language: 'typescript', syntaxErrors: [], ruleFindings: [] },
-        };
+        return analyzeOkResponse();
       },
-      omegaHandler: async () => ({ status: 200, json: { status: 'validated', advisories: [], totalFindings: 0, reviewedFindings: 0, truncated: false } }),
+      omegaHandler: async () => omegaValidatedResponse(),
     });
 
-    const child = spawnRunnerSmokeChild({
+    const { code } = await spawnRunnerSmokeAndWait({
       stateDir,
       taskListPath,
       port,
@@ -651,8 +642,6 @@ async function runAll() {
       analyzeTimeoutMs: 5000,
       extraArgs: ['--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '0'],
     });
-
-    const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
     assert.equal(code, 1);
   });
@@ -694,7 +683,7 @@ async function runAll() {
       },
     });
 
-    const child = spawnRunnerSmokeChild({
+    const { code } = await spawnRunnerSmokeAndWait({
       stateDir,
       taskListPath,
       port,
@@ -702,8 +691,6 @@ async function runAll() {
       analyzeTimeoutMs: 5000,
       extraArgs: ['--omega-timeout-ms', '5000', '--max-retries-analyze', '0', '--max-retries-omega', '0'],
     });
-
-    const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c)));
     server.close();
     assert.equal(code, 0);
 
@@ -718,36 +705,43 @@ async function runAll() {
 
   await runTest('prevents simultaneous runner instances using a lock file', async () => {
 	    let analyzeCalls = 0;
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nightshift-lock-'));
-    const stateDir = path.join(tmp, 'state');
-    const taskListPath = await writeTaskList(stateDir, [
-      'backend/src/analyzers/analyzeEngine.ts',
-      'backend/src/routes/analyzeRoutes.ts',
-      'backend/src/analyzers/findings.ts',
-    ]);
+	    let firstAnalyzeStartedResolve = null;
+	    const firstAnalyzeStarted = new Promise((resolve) => (firstAnalyzeStartedResolve = resolve));
+    const { stateDir, taskListPath } = await setupRunnerStateDir({ prefix: 'nightshift-lock-' });
 
     const { server, port } = await startMockApiServer({
       analyzeHandler: async () => {
 	        analyzeCalls += 1;
 	        // Keep the first runner busy long enough that the second one reliably observes the lock.
-	        if (analyzeCalls === 1) await delay(2000);
-	        return { status: 200, json: { status: 'ok', language: 'typescript', syntaxErrors: [], ruleFindings: [] } };
+	        if (analyzeCalls === 1) {
+	          firstAnalyzeStartedResolve();
+	          await delay(4000);
+	        }
+	        return analyzeOkResponse();
 	      },
-      omegaHandler: async () => ({ status: 200, json: { status: 'validated', advisories: [], totalFindings: 0, reviewedFindings: 0, truncated: false } }),
+      omegaHandler: async () => omegaValidatedResponse(),
     });
 
-    const child1 = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '3', '--analyze-timeout-ms', '20000'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+    const child1 = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 3,
+      analyzeTimeoutMs: 20000,
+      extraArgs: [],
     });
-    const child2 = spawn(process.execPath, [RUNNER_PATH, '--smoke', '--state-dir', stateDir, '--task-list', taskListPath, '--api-base', `http://127.0.0.1:${port}`, '--max-tasks-smoke', '3', '--analyze-timeout-ms', '20000'], {
-      env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+
+    // Wait until runner #1 actually enters the first /api/analyze request.
+    await firstAnalyzeStarted;
+
+    const child2 = spawnRunnerSmokeChild({
+      stateDir,
+      taskListPath,
+      port,
+      maxTasksSmoke: 3,
+      analyzeTimeoutMs: 20000,
+      extraArgs: [],
     });
-    child1.stdout.on('data', () => {});
-    child1.stderr.on('data', () => {});
-    child2.stdout.on('data', () => {});
-    child2.stderr.on('data', () => {});
 
     let code2;
     try {
