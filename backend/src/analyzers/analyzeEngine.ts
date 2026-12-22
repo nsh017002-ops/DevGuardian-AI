@@ -299,8 +299,16 @@ function computeNestingDepth(root: ts.Node) {
   return maxDepth;
 }
 
-function languageToScriptKind(language: SupportedLanguage) {
-  return language === 'typescript' ? ts.ScriptKind.TS : ts.ScriptKind.JS;
+function languageAndFilenameToScriptKind(language: SupportedLanguage, filename: string) {
+  const lower = filename.toLowerCase();
+
+  if (language === 'typescript') {
+    if (lower.endsWith('.tsx')) return ts.ScriptKind.TSX;
+    return ts.ScriptKind.TS;
+  }
+
+  if (lower.endsWith('.jsx')) return ts.ScriptKind.JSX;
+  return ts.ScriptKind.JS;
 }
 
 function formatError(diag: ts.Diagnostic, sourceFile: ts.SourceFile): SyntaxErrorDetail | null {
@@ -617,7 +625,7 @@ export function analyzeCodeEngine(input: AnalyzeInput): AnalyzeResponse {
     throw new Error(`sourceCode too large (max ${MAX_SOURCE_CHARS} characters)`);
   }
 
-  const scriptKind = languageToScriptKind(input.language);
+  const scriptKind = languageAndFilenameToScriptKind(input.language, input.filename);
 
   // Build an in-memory program so we can use Program.getSyntacticDiagnostics(sourceFile)
   // without touching the filesystem or resolving external modules.

@@ -73,13 +73,24 @@ omegaRouter.post('/omega/advisories', async (req, res) => {
   inFlightOmega += 1;
 
   try {
-    const analysis = analyzeCodeEngine({
-      sourceCode,
-      language,
-      filename: language === 'typescript' ? 'input.ts' : 'input.js'
-    });
+    // Parse using the best matching TS/JS script kind. For React files, TSX/JSX
+    // parsing may succeed even when the plain TS/JS parse fails.
+    const filenamesToTry = language === 'typescript'
+      ? ['input.ts', 'input.tsx']
+      : ['input.js', 'input.jsx'];
 
-    if (analysis.syntaxErrors.length > 0) {
+    let lastAnalysis: any = null;
+    for (const filename of filenamesToTry) {
+      lastAnalysis = analyzeCodeEngine({
+        sourceCode,
+        language,
+        filename
+      });
+      if (lastAnalysis.syntaxErrors.length === 0) break;
+    }
+
+    const analysis = lastAnalysis;
+    if (!analysis || analysis.syntaxErrors.length > 0) {
       return res.status(422).json({
         error: 'Fix syntax errors before requesting advisories'
       });

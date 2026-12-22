@@ -42,6 +42,9 @@ Thumbs.db
 # Omega runtime and temporary files
 .omega/
 .omega-artifacts/
+
+# NightShift runner runtime artifacts
+.nightshift/
 *.bak
 omega-advisory/omega.workflow.qwen3.json
 
