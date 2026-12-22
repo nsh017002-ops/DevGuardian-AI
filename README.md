@@ -566,3 +566,29 @@ Latest recorded results (from your verification):
 5. Open **View Full Report** and export **PDF** and **JSON**.
 
 For a ready-made 3–5 minute script, see `docs/DEMO_GUIDE.md`.
+
+## NightShift Autonomous Runner
+
+The NightShift runner performs automated code analysis, AI-assisted
+reviews, Omega advisory validation, checkpoint recovery, and reporting.
+
+Start the backend before running these commands from the repository root.
+
+### Smoke test
+
+    node scripts/nightshift-runner.mjs --smoke --max-tasks-smoke 3
+
+### Full execution
+
+    node scripts/nightshift-runner.mjs --full --state-dir .nightshift/overnight --omega-timeout-ms 135000
+
+To resume after interruption, run the same full execution command again.
+
+Runtime logs, checkpoints, and morning reports are saved in the
+selected state directory.
+
+See [NightShift Runner Documentation](docs/nightshift-runner.md)
+for additional details.
+
+Omega advisories may be rejected or unavailable. Execution duration
+depends on the workload and model performance.
