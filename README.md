@@ -592,3 +592,23 @@ for additional details.
 
 Omega advisories may be rejected or unavailable. Execution duration
 depends on the workload and model performance.
+
+## AI Tools Used
+
+- Tirion: AI-assisted development, refactoring, and code quality improvements.
+- GitHub Copilot: Coding assistance during development.
+- ChatGPT: Architecture guidance, debugging, documentation, and demo preparation.
+- Ollama: Local AI inference using Qwen models.
+- Future AGI Omega: Multi-agent review and validation.
+- SonarQube Cloud: Static code quality verification.
+
+## NightShift Execution Evidence
+
+- [Timestamped Run Log](runs/nightshift-2026-12-23/run.jsonl)
+- [Morning Report](runs/nightshift-2026-12-23/morning-report-2026-12-23.md)
+- [Execution Results and Limitations](runs/nightshift-2026-12-23/README.md)
+- [Project Demo Video](https://youtu.be/Prai3da_L4o)
+
+The run completed 67 of 68 tasks. Checkpoint recovery was
+demonstrated, but six consecutive hours of unattended execution
+were not achieved due to interruptions.
